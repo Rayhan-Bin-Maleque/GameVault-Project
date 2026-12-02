@@ -9,7 +9,7 @@ import { Games } from '../games/entities/game.entity.js';
 
 import { OrdersController } from './orders.controller.js';
 import { OrdersService } from './orders.service.js';
-
+import { LibraryItem } from './entities/library-item.entity.js';
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -18,6 +18,7 @@ import { OrdersService } from './orders.service.js';
       Cart,
       CartItem,
       Games,
+       LibraryItem,
     ]),
   ],
   controllers: [OrdersController],

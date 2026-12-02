@@ -2,11 +2,12 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
-
+import { DataSource, In, Repository } from 'typeorm';
+import { LibraryItem } from './entities/library-item.entity.js';
 import {
   Order,
   OrderStatus,
@@ -212,6 +213,8 @@ export class OrdersService {
           manager.getRepository(Order);
         const orderItemRepository =
           manager.getRepository(OrderItem);
+          const libraryItemRepository =
+  manager.getRepository(LibraryItem);
 
         const cart = await cartRepository
           .createQueryBuilder('cart')
@@ -252,6 +255,35 @@ export class OrdersService {
           gameRepository,
           true,
         );
+
+        // Check whether the customer already owns any game
+const gameIds = [
+  ...new Set(calculated.items.map((item) => item.gameId)),
+];
+
+const existingOwnership = await libraryItemRepository.find({
+  where: {
+    userId: customerId,
+    gameId: In(gameIds),
+  },
+  select: {
+    gameId: true,
+  },
+});
+
+if (existingOwnership.length > 0) {
+  const ownedGameIds = new Set(
+    existingOwnership.map((item) => item.gameId),
+  );
+
+  const ownedGameNames = calculated.items
+    .filter((item) => ownedGameIds.has(item.gameId))
+    .map((item) => item.gameName);
+
+  throw new ConflictException(
+    `You already own the following game(s): ${ownedGameNames.join(', ')}`,
+  );
+}
 
         const order = orderRepository.create({
           customer: { id: customerId } as User,
@@ -295,6 +327,68 @@ export class OrdersService {
       },
     );
   }
+
+
+  // GET /orders/library
+  // Retrieve all games permanently owned by the customer
+  async getMyLibrary(customerId: string) {
+    const libraryItems = await this.dataSource
+      .getRepository(LibraryItem)
+      .find({
+        where: {
+          userId: customerId,
+        },
+        relations: {
+          game: true,
+        },
+        order: {
+          acquiredAt: 'DESC',
+        },
+      });
+
+    return {
+      message: 'Game library retrieved successfully',
+      totalGames: libraryItems.length,
+      games: libraryItems.map((item) => ({
+        gameId: item.gameId,
+        acquiredAt: item.acquiredAt,
+        game: item.game,
+      })),
+    };
+  }
+
+
+  async getLibraryGame(
+    customerId: string,
+    gameId: string,
+  ) {
+    const libraryItem = await this.dataSource
+      .getRepository(LibraryItem)
+      .findOne({
+        where: {
+          userId: customerId,
+          gameId,
+        },
+        relations: {
+          game: true,
+        },
+      });
+
+    if (!libraryItem) {
+      throw new NotFoundException(
+        'This game is not available in your library',
+      );
+    }
+
+    return {
+      message: 'Game ownership verified successfully',
+      isOwned: true,
+      gameId: libraryItem.gameId,
+      acquiredAt: libraryItem.acquiredAt,
+      game: libraryItem.game,
+    };
+  }
+
 
   async getMyOrders(
     customerId: string,
