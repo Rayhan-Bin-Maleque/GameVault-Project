@@ -1,3 +1,4 @@
+
 import {
   Controller,
   Get,
@@ -39,7 +40,6 @@ export class OrdersController {
     private readonly ordersService: OrdersService,
   ) {}
 
-  @ApiBearerAuth('JWT-auth')
   @Get('checkout-preview')
   @ApiOperation({
     summary: 'Preview customer checkout',
@@ -66,7 +66,7 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Create order from cart',
     description:
-      'Validates games and prices, creates an order and its items, and clears the cart in one database transaction.',
+      'Validates games and prices, checks existing ownership, creates an order and its items, and clears the cart in one transaction.',
   })
   @ApiResponse({
     status: 201,
@@ -76,6 +76,10 @@ export class OrdersController {
     status: 400,
     description: 'Empty cart, inactive game or invalid data.',
   })
+  @ApiResponse({
+    status: 409,
+    description: 'Customer already owns one or more games.',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized.' })
   @ApiResponse({ status: 403, description: 'Customer only.' })
   async checkout(
@@ -83,6 +87,59 @@ export class OrdersController {
   ) {
     return this.ordersService.checkout(req.user.id);
   }
+
+  // CUSTOMER GAME LIBRARY
+
+  @Get('library')
+  @ApiOperation({
+    summary: 'Get customer game library',
+    description:
+      'Returns all games permanently owned by the authenticated customer.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Customer game library retrieved successfully.',
+  })
+  @ApiResponse({ status: 401, description: 'Unauthorized.' })
+  @ApiResponse({ status: 403, description: 'Customer only.' })
+  async getMyLibrary(
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.ordersService.getMyLibrary(req.user.id);
+  }
+
+  @Get('library/:gameId')
+  @ApiOperation({
+    summary: 'Check game ownership',
+    description:
+      'Checks whether the authenticated customer owns a particular game.',
+  })
+  @ApiParam({
+    name: 'gameId',
+    description: 'Game UUID',
+    type: String,
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Game ownership verified.',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Game is not owned by this customer.',
+  })
+  @ApiResponse({ status: 401, description: 'Unauthorized.' })
+  @ApiResponse({ status: 403, description: 'Customer only.' })
+  async getLibraryGame(
+    @Req() req: AuthenticatedRequest,
+    @Param('gameId', ParseUUIDPipe) gameId: string,
+  ) {
+    return this.ordersService.getLibraryGame(
+      req.user.id,
+      gameId,
+    );
+  }
+
+  // ORDER HISTORY
 
   @Get()
   @ApiOperation({
@@ -162,4 +219,3 @@ export class OrdersController {
     );
   }
 }
-
