@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+  <!-- d-pad -->
+  <path transform="translate(22 20) rotate(-12 14 14)" d="M10 0h8v10h10v8H18v10h-8V18H0v-8h10z"/>
+  <!-- triangle, circle, cross and square buttons -->
+  <path transform="translate(98 14) rotate(10 12 11)" d="M12 0 24 21H0z"/>
+  <circle cx="194" cy="34" r="12"/>
+  <path transform="translate(150 78) rotate(8 9 9)" d="m0 0 18 18M18 0 0 18"/>
+  <rect transform="translate(206 142) rotate(14 10 10)" width="20" height="20" rx="3"/>
+  <!-- controller -->
+  <g transform="translate(70 66) rotate(-10 24 16)">
+    <path d="M12 0h24c5 0 8 4 9 9l3 14c1 6-6 9-10 4l-5-6H15l-5 6C6 32-1 29 0 23L3 9c1-5 4-9 9-9z"/>
+    <path d="M13 6v8M9 10h8"/><circle cx="33" cy="8" r="1"/><circle cx="36" cy="12" r="1"/>
+  </g>
+  <!-- keyhole, from the logo -->
+  <path transform="translate(24 104) rotate(12 9 14)" d="M9 0a8 8 0 0 1 4 15l3 13H2l3-13A8 8 0 0 1 9 0z"/>
+  <!-- ghost -->
+  <g transform="translate(108 132) rotate(-6 12 14)"><path d="M0 28V12a12 12 0 0 1 24 0v16l-4-4-4 4-4-4-4 4-4-4z"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/></g>
+  <!-- heart -->
+  <path transform="translate(38 182) rotate(-8 13 12)" d="M13 24 2 12C-3 5 7-4 13 4c6-8 16 1 11 8z"/>
+  <!-- star -->
+  <path transform="translate(154 190) rotate(10 13 13)" d="m13 0 4 9 9 1-7 6 2 10-8-5-8 5 2-10-7-6 9-1z"/>
+  <!-- small dots -->
+  <circle cx="70" cy="34" r="2"/><circle cx="142" cy="46" r="2"/><circle cx="214" cy="92" r="2"/><circle cx="78" cy="152" r="2"/><circle cx="170" cy="132" r="2"/><circle cx="108" cy="208" r="2"/><circle cx="218" cy="208" r="2"/>
+</svg>
