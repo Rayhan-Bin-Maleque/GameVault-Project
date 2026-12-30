@@ -2,21 +2,15 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { api, getErrorMessage } from "@/lib/api";
-
-type RegisterData = {
-  fullName: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-};
-
-type ErrorData = {
-  fullName?: string;
-  email?: string;
-  password?: string;
-  confirmPassword?: string;
-};
+import FormField from "@/custom_components/FormField";
+import { api } from "@/lib/api";
+import {
+  type ErrorData,
+  focusFirstError,
+  getServerErrors,
+  getZodErrors,
+} from "@/lib/formErrors";
+import { type RegisterData, registerSchema } from "@/lib/schemas";
 
 type Field = {
   name: keyof RegisterData;
@@ -68,52 +62,37 @@ export default function RegisterPage() {
   const [formData, setFormData] = useState<RegisterData>(emptyForm);
   const [errorData, setErrorData] = useState<ErrorData>({});
   const [successMsg, setSuccessMsg] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
   const [isSending, setIsSending] = useState<boolean>(false);
 
-  // Same rules as RegisterDto in the backend
-  function validation() {
-    const errorObj: ErrorData = {};
-    const fullName = formData.fullName.trim();
-    const email = formData.email.trim();
+  function showErrors(errors: ErrorData) {
+    setErrorData(errors);
+    focusFirstError(errors);
+  }
 
-    if (fullName.length === 0) {
-      errorObj.fullName = "Full name is required";
-    } else if (fullName.length > 120) {
-      errorObj.fullName = "Full name can be up to 120 characters";
+  function handleSubmit() {
+    setSuccessMsg("");
+    const result = registerSchema.safeParse(formData);
+    if (result.success) {
+      setErrorData({});
+      submitData(result.data);
+    } else {
+      showErrors(getZodErrors(result.error));
     }
-
-    if (email.length === 0) {
-      errorObj.email = "Email is required";
-    } else if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 150) {
-      errorObj.email = "Enter a valid email address";
-    }
-
-    if (formData.password.length < 8 || formData.password.length > 72) {
-      errorObj.password = "Password must be 8 to 72 characters";
-    }
-
-    if (formData.confirmPassword !== formData.password) {
-      errorObj.confirmPassword = "Passwords do not match";
-    }
-
-    setErrorData(errorObj);
-    return Object.keys(errorObj).length === 0;
   }
 
   // confirmPassword is only for this page, so it is not sent
-  async function submitData() {
+  async function submitData(data: RegisterData) {
     setIsSending(true);
     try {
       await api.post("/auth/register", {
-        fullName: formData.fullName.trim(),
-        email: formData.email.trim(),
-        password: formData.password,
+        fullName: data.fullName,
+        email: data.email,
+        password: data.password,
       });
       setFormData(emptyForm);
       setSuccessMsg("Account created. You can sign in now.");
     } catch (error) {
-      setErrorMsg(getErrorMessage(error));
+      showErrors(getServerErrors(error, ["fullName", "email", "password"]));
     }
     setIsSending(false);
   }
@@ -135,35 +114,23 @@ export default function RegisterPage() {
         className="mt-8 space-y-5"
         onSubmit={(e) => {
           e.preventDefault();
-          setSuccessMsg("");
-          setErrorMsg("");
-          if (validation()) {
-            submitData();
-          }
+          handleSubmit();
         }}
       >
         {fields.map((field) => (
-          <div key={field.name}>
-            <label htmlFor={field.name} className="label">
-              {field.label}
-            </label>
-            <input
-              id={field.name}
-              type={field.type}
-              autoComplete={field.autoComplete}
-              placeholder={field.placeholder}
-              className="input"
-              aria-invalid={errorData[field.name] ? true : false}
-              aria-describedby={`${field.name}-error`}
-              value={formData[field.name]}
-              onChange={(e) =>
-                setFormData({ ...formData, [field.name]: e.target.value })
-              }
-            />
-            <p id={`${field.name}-error`} className="error">
-              {errorData[field.name]}
-            </p>
-          </div>
+          <FormField
+            key={field.name}
+            id={field.name}
+            label={field.label}
+            type={field.type}
+            autoComplete={field.autoComplete}
+            placeholder={field.placeholder}
+            value={formData[field.name]}
+            error={errorData[field.name]}
+            onChange={(value) =>
+              setFormData({ ...formData, [field.name]: value })
+            }
+          />
         ))}
 
         <button
@@ -178,7 +145,7 @@ export default function RegisterPage() {
           {successMsg}
         </p>
         <p role="alert" className="text-center text-sm text-danger">
-          {errorMsg}
+          {errorData.form}
         </p>
       </form>
 

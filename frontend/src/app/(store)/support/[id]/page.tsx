@@ -1,32 +1,31 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Conversation from "@/custom_components/Conversation";
+import LoadState from "@/custom_components/LoadState";
 import Messages from "@/custom_components/Messages";
 import PageHeader from "@/custom_components/PageHeader";
 import StatusText from "@/custom_components/StatusText";
 import { api, getErrorMessage } from "@/lib/api";
 import { formatDate, formatWord } from "@/lib/format";
 import type { Ticket } from "@/lib/types";
+import useLoad from "@/lib/useLoad";
+
+async function loadTicket(id: string): Promise<Ticket> {
+  const response = await api.get(`/support/my-tickets/${id}`);
+  return response.data;
+}
 
 export default function TicketPage() {
   const { id } = useParams<{ id: string }>();
-  const [ticket, setTicket] = useState<Ticket>();
+  const {
+    data: ticket,
+    setData: setTicket,
+    loadError,
+    retry,
+  } = useLoad(loadTicket, id);
   const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadTicket() {
-      try {
-        const response = await api.get(`/support/my-tickets/${id}`);
-        setTicket(response.data);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadTicket();
-  }, [id]);
 
   async function handleReopen() {
     setErrorMsg("");
@@ -39,7 +38,7 @@ export default function TicketPage() {
   }
 
   if (!ticket) {
-    return errorMsg ? <Messages errorMsg={errorMsg} /> : <p>Loading...</p>;
+    return <LoadState loadError={loadError} retry={retry} />;
   }
 
   return (

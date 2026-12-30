@@ -4,19 +4,17 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, getErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
+import {
+  type ErrorData,
+  focusFirstError,
+  getServerErrors,
+  getZodErrors,
+} from "@/lib/formErrors";
 import { homes } from "@/lib/menus";
+import { type LoginData, loginSchema } from "@/lib/schemas";
+import { getNextPage, saveToken } from "@/lib/session";
 import type { User } from "@/lib/types";
-
-type LoginData = {
-  email: string;
-  password: string;
-};
-
-type ErrorData = {
-  email?: string;
-  password?: string;
-};
 
 export default function LoginPage() {
   const router = useRouter();
@@ -27,44 +25,35 @@ export default function LoginPage() {
   const [errorData, setErrorData] = useState<ErrorData>({});
   const [rememberMe, setRememberMe] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [errorMsg, setErrorMsg] = useState<string>("");
   const [isSending, setIsSending] = useState<boolean>(false);
 
-  // Same rules as LoginDto in the backend
-  function validation() {
-    const errorObj: ErrorData = {};
-
-    if (formData.email.trim().length === 0) {
-      errorObj.email = "Email is required";
-    } else if (!/^\S+@\S+\.\S+$/.test(formData.email.trim())) {
-      errorObj.email = "Enter a valid email address";
-    }
-
-    if (formData.password.length === 0) {
-      errorObj.password = "Password is required";
-    } else if (formData.password.length < 8 || formData.password.length > 72) {
-      errorObj.password = "Password must be 8 to 72 characters";
-    }
-
-    setErrorData(errorObj);
-    return Object.keys(errorObj).length === 0;
+  function showErrors(errors: ErrorData) {
+    setErrorData(errors);
+    focusFirstError(errors);
   }
 
-  async function submitData() {
+  function handleSubmit() {
+    const result = loginSchema.safeParse(formData);
+    if (result.success) {
+      setErrorData({});
+      submitData(result.data);
+    } else {
+      showErrors(getZodErrors(result.error));
+    }
+  }
+
+  async function submitData(data: LoginData) {
     setIsSending(true);
     try {
-      const response = await api.post("/auth/login", {
-        email: formData.email.trim(),
-        password: formData.password,
-      });
-      localStorage.setItem("access_token", response.data);
+      const response = await api.post("/auth/login", data);
+      saveToken(response.data, rememberMe);
 
-      // Each role has its own first page
+      // Back to the page the guest came from, or the first page of the role
       const profile = await api.get("/users/profile");
       const user: User = profile.data;
-      router.push(homes[user.role]);
+      router.push(getNextPage(window.location.search) ?? homes[user.role]);
     } catch (error) {
-      setErrorMsg(getErrorMessage(error));
+      showErrors(getServerErrors(error, ["email", "password"]));
       setIsSending(false);
     }
   }
@@ -84,10 +73,7 @@ export default function LoginPage() {
         className="mt-10"
         onSubmit={(e) => {
           e.preventDefault();
-          setErrorMsg("");
-          if (validation()) {
-            submitData();
-          }
+          handleSubmit();
         }}
       >
         <label htmlFor="email" className="text-[15px] font-semibold">
@@ -166,7 +152,7 @@ export default function LoginPage() {
         </button>
 
         <p role="alert" className="mt-3 text-center text-sm text-danger">
-          {errorMsg}
+          {errorData.form}
         </p>
       </form>
 

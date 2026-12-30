@@ -1,10 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import FormField from "@/custom_components/FormField";
+import LoadState from "@/custom_components/LoadState";
 import Messages from "@/custom_components/Messages";
-import { api, getErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
+import {
+  type ErrorData,
+  focusFirstError,
+  getServerErrors,
+  getZodErrors,
+} from "@/lib/formErrors";
 import { formatTime } from "@/lib/format";
+import { messageSchema } from "@/lib/schemas";
 import type { Ticket, TicketMessage } from "@/lib/types";
+import useLoad from "@/lib/useLoad";
 
 type ConversationProps = {
   ticket: Ticket;
@@ -12,43 +22,49 @@ type ConversationProps = {
   messagesUrl: string;
 };
 
+async function loadMessages(url: string): Promise<TicketMessage[]> {
+  const response = await api.get(url);
+  return response.data;
+}
+
 export default function Conversation({
   ticket,
   messagesUrl,
 }: ConversationProps) {
-  const [messages, setMessages] = useState<TicketMessage[]>([]);
+  const {
+    data: messages,
+    setData: setMessages,
+    loadError,
+    retry,
+  } = useLoad(loadMessages, messagesUrl);
   const [reply, setReply] = useState<string>("");
   const [isSending, setIsSending] = useState<boolean>(false);
-  const [errorMsg, setErrorMsg] = useState<string>("");
+  const [errorData, setErrorData] = useState<ErrorData>({});
 
-  useEffect(() => {
-    async function loadMessages() {
-      try {
-        const response = await api.get(messagesUrl);
-        setMessages(response.data);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
+  function showErrors(errors: ErrorData) {
+    setErrorData(errors);
+    focusFirstError(errors);
+  }
+
+  function handleSubmit() {
+    const result = messageSchema.safeParse({ message: reply });
+    if (result.success) {
+      setErrorData({});
+      sendReply(result.data.message);
+    } else {
+      showErrors(getZodErrors(result.error));
     }
+  }
 
-    loadMessages();
-  }, [messagesUrl]);
-
-  async function sendReply() {
-    setErrorMsg("");
-    if (reply.trim().length === 0) {
-      setErrorMsg("Write a message first");
-      return;
-    }
-
+  async function sendReply(message: string) {
     setIsSending(true);
     try {
-      await api.post(messagesUrl, { message: reply.trim() });
+      await api.post(messagesUrl, { message });
       setReply("");
-      const response = await api.get(messagesUrl);
-      setMessages(response.data);
+      setMessages(await loadMessages(messagesUrl));
     } catch (error) {
-      setErrorMsg(getErrorMessage(error));
+      // Such as "This ticket cannot receive messages", so not beside the field
+      showErrors(getServerErrors(error, []));
     }
     setIsSending(false);
   }
@@ -68,7 +84,7 @@ export default function Conversation({
             {ticket.description}
           </p>
         </li>
-        {messages.map((item) => (
+        {messages?.map((item) => (
           <li
             key={item.id}
             className={`w-fit max-w-[83%] min-w-1/2 rounded-lg p-5 ${
@@ -92,7 +108,12 @@ export default function Conversation({
         ))}
       </ul>
 
-      <Messages errorMsg={errorMsg} />
+      {messages ? null : (
+        <div className="mt-5">
+          <LoadState loadError={loadError} retry={retry} />
+        </div>
+      )}
+      <Messages errorMsg={errorData.form} />
 
       {isFinished ? (
         <p className="mt-6 text-muted">
@@ -104,25 +125,24 @@ export default function Conversation({
           className="mt-8"
           onSubmit={(e) => {
             e.preventDefault();
-            sendReply();
+            handleSubmit();
           }}
         >
-          <label htmlFor="reply" className="label">
-            Reply
-          </label>
-          <textarea
-            id="reply"
+          <FormField
+            id="message"
+            label="Reply"
             placeholder="Type your message..."
-            className="input h-25 py-3"
+            textareaClass="h-25"
             value={reply}
-            onChange={(e) => setReply(e.target.value)}
+            error={errorData.message}
+            onChange={setReply}
           />
           <button
             type="submit"
             disabled={isSending}
             className="btn-primary mt-5 ml-auto flex"
           >
-            Send reply
+            {isSending ? "Sending..." : "Send reply"}
           </button>
         </form>
       )}

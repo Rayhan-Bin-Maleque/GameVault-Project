@@ -1,9 +1,14 @@
 import { api } from "@/lib/api";
-import type { CartItem, Game, Payment } from "@/lib/types";
+import type { CartItem, Category, Game, Payment } from "@/lib/types";
 
 export async function getGames(): Promise<Game[]> {
   const response = await api.get("/games/public/findAllGames");
   return response.data.games;
+}
+
+export async function getCategories(): Promise<Category[]> {
+  const response = await api.get("/categories");
+  return response.data;
 }
 
 // The backend raises the quantity when a game is added twice, so the customer

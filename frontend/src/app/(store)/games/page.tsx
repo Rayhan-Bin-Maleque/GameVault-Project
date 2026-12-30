@@ -1,13 +1,14 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useState } from "react";
 import EmptyBox from "@/custom_components/EmptyBox";
 import GameCard from "@/custom_components/GameCard";
+import LoadState from "@/custom_components/LoadState";
 import Messages from "@/custom_components/Messages";
 import PageHeader from "@/custom_components/PageHeader";
-import { api, getErrorMessage } from "@/lib/api";
-import { addToCart, getGames } from "@/lib/shop";
-import type { Category, Game } from "@/lib/types";
+import { getCategories, getGames } from "@/lib/shop";
+import useAddToCart from "@/lib/useAddToCart";
+import useLoad from "@/lib/useLoad";
 
 type BrowsePageProps = {
   searchParams: Promise<{ category?: string }>;
@@ -16,37 +17,12 @@ type BrowsePageProps = {
 export default function BrowsePage({ searchParams }: BrowsePageProps) {
   // The Categories page opens this page as /games?category=RPG
   const { category } = use(searchParams);
-  const [games, setGames] = useState<Game[]>();
-  const [categories, setCategories] = useState<Category[]>([]);
+  const { data: games, loadError, retry } = useLoad(getGames);
+  const { data: categories, loadError: categoryError } = useLoad(getCategories);
+  const { add, successMsg, errorMsg } = useAddToCart();
   const [search, setSearch] = useState<string>("");
   const [genre, setGenre] = useState<string>(category ?? "");
   const [sort, setSort] = useState<string>("newest");
-  const [successMsg, setSuccessMsg] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadData() {
-      try {
-        setGames(await getGames());
-        const response = await api.get("/categories");
-        setCategories(response.data);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadData();
-  }, []);
-
-  async function handleAdd(gameId: string) {
-    setSuccessMsg("");
-    setErrorMsg("");
-    try {
-      setSuccessMsg(await addToCart(gameId));
-    } catch (error) {
-      setErrorMsg(getErrorMessage(error));
-    }
-  }
 
   // The backend has no search, so the page filters the list itself
   const text = search.trim().toLowerCase();
@@ -92,7 +68,7 @@ export default function BrowsePage({ searchParams }: BrowsePageProps) {
           onChange={(e) => setGenre(e.target.value)}
         >
           <option value="">All genres</option>
-          {categories.map((item) => (
+          {categories?.map((item) => (
             <option key={item.id} value={item.name}>
               {item.name}
             </option>
@@ -111,18 +87,22 @@ export default function BrowsePage({ searchParams }: BrowsePageProps) {
         </select>
       </div>
 
-      <Messages successMsg={successMsg} errorMsg={errorMsg} />
+      {/* The games still work without the genre list */}
+      <Messages
+        successMsg={successMsg}
+        errorMsg={errorMsg || (games ? categoryError : "")}
+      />
 
       {shownGames.length > 0 ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3 min-[125rem]:grid-cols-4">
           {shownGames.map((game) => (
-            <GameCard key={game.id} game={game} onAdd={handleAdd} />
+            <GameCard key={game.id} game={game} onAdd={add} />
           ))}
         </div>
       ) : games ? (
         <EmptyBox text="No games found." />
       ) : (
-        <p>Loading...</p>
+        <LoadState loadError={loadError} retry={retry} />
       )}
     </>
   );

@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import GameCover from "@/custom_components/GameCover";
 import HoldButton from "@/custom_components/HoldButton";
+import LoadState from "@/custom_components/LoadState";
 import Messages from "@/custom_components/Messages";
 import PageHeader from "@/custom_components/PageHeader";
 import StatusText from "@/custom_components/StatusText";
@@ -12,29 +13,25 @@ import { api, getErrorMessage } from "@/lib/api";
 import { formatDate, formatPrice, shortId } from "@/lib/format";
 import { getGames, payOrder } from "@/lib/shop";
 import type { Game, Order } from "@/lib/types";
+import useLoad from "@/lib/useLoad";
+
+type OrderData = {
+  order: Order;
+  games: Game[];
+};
+
+// Order items only have a game ID, so the names come from the game list
+async function loadOrder(id: string): Promise<OrderData> {
+  const response = await api.get(`/orders/${id}`);
+  return { order: response.data, games: await getGames() };
+}
 
 export default function OrderDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const [order, setOrder] = useState<Order>();
-  const [games, setGames] = useState<Game[]>([]);
+  const { data, setData, loadError, retry } = useLoad(loadOrder, id);
   const [isSending, setIsSending] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadOrder() {
-      try {
-        // Order items only have a game ID, so the names come from the game list
-        const response = await api.get(`/orders/${id}`);
-        setGames(await getGames());
-        setOrder(response.data);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadOrder();
-  }, [id]);
 
   async function handlePay() {
     setErrorMsg("");
@@ -53,17 +50,18 @@ export default function OrderDetailsPage() {
     setIsSending(true);
     try {
       const response = await api.patch(`/orders/${id}/cancel`);
-      setOrder(response.data.order);
+      setData((old) => old && { ...old, order: response.data.order });
     } catch (error) {
       setErrorMsg(getErrorMessage(error));
     }
     setIsSending(false);
   }
 
-  if (!order) {
-    return errorMsg ? <Messages errorMsg={errorMsg} /> : <p>Loading...</p>;
+  if (!data) {
+    return <LoadState loadError={loadError} retry={retry} />;
   }
 
+  const { order, games } = data;
   const rows = order.items.map((item) => ({
     ...item,
     game: games.find((game) => game.id === item.gameId),

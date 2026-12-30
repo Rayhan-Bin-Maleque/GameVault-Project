@@ -117,6 +117,7 @@ The palette has five main colors: `#0B0C10`, `#1F2833`, `#C5C6C7`, `#66FCF1` and
 | TypeScript | 5 | Finds wrong data types while coding |
 | Tailwind CSS | 4.3.3 | Styling |
 | Axios | 1.22 | Requests to the backend |
+| Zod | 4.6 | Form rules, and the TypeScript types of the forms |
 | pnpm | 12.30.1 | Installing packages |
 
 No other packages are used at runtime.
@@ -157,6 +158,8 @@ No other packages are used at runtime.
 | `GameCard` | A `PopCard` with genres, price and Add to Cart |
 | `GameCover` | A game picture. Shows the title on a color if the picture does not load |
 | `HoldButton` | The button that must be held for 1 second |
+| `FormField` | A label, an input and its error message, used in the forms |
+| `LoadState` | "Loading...", or the error with a Try again button |
 | `GameForm` | The form for publishing and editing a game |
 | `Conversation` | Messages in a support ticket, for customers and agents |
 | `AccountSettings` | The settings page of all four roles |
@@ -183,7 +186,8 @@ No other packages are used at runtime.
 
 ## 2.6 Login and security
 
-- The login token and the chosen theme are saved in the browser's `localStorage`.
+- The chosen theme is saved in the browser's `localStorage`. With "Remember me" the login token is there too. Without it, the token is in `sessionStorage` and is gone when the tab is closed.
+- A guest who must sign in comes back to the same page after the login. Only pages of this site are allowed.
 - `Workspace` sends each user to the pages of their own role. This is only for convenience: the backend checks the role on its protected endpoints.
 - Forms check the same rules as the backend before sending, and the backend checks them again.
 - `localStorage` is simple but less safe than a protected cookie. This was accepted for a university project.
@@ -192,7 +196,7 @@ No other packages are used at runtime.
 
 - Components are written as `export default function Name()`.
 - Props use `type`, and state uses `useState<Type>()`.
-- Data loads in an async function inside `useEffect`.
+- Data loads in an async function inside `useEffect`. The customer pages share it in the hook `useLoad`, and adding to the cart is in `useAddToCart`.
 - Conditions use the ternary operator, and lists use `.map()`.
 - Repeated styles are named classes in `globals.css`, such as `.btn-primary` and `.card`.
 
@@ -205,7 +209,6 @@ No other packages are used at runtime.
 | Admin Order Management, Reports | Backend endpoints |
 | Publisher Sales and Analytics | Backend endpoints |
 | Change password in Settings | A backend endpoint |
-| "Remember me" on the login page | The checkbox is shown, but does nothing yet |
 | Game reviews | The backend supports them, but the frontend does not show them |
 
 ## 2.9 Known limits

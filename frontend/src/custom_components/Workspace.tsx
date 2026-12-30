@@ -5,10 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import AccountMenu from "@/custom_components/AccountMenu";
+import LoadState from "@/custom_components/LoadState";
 import ThemeToggle from "@/custom_components/ThemeToggle";
-import { api } from "@/lib/api";
+import { api, getErrorMessage, goToLogin } from "@/lib/api";
 import { formatWord } from "@/lib/format";
 import { homes, menus } from "@/lib/menus";
+import { getToken, loginLink } from "@/lib/session";
 import type { Role, User } from "@/lib/types";
 
 type WorkspaceProps = {
@@ -29,17 +31,19 @@ export default function Workspace({ role, children }: WorkspaceProps) {
   const router = useRouter();
   const [user, setUser] = useState<User>();
   const [isGuest, setIsGuest] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string>("");
+  const [attempt, setAttempt] = useState<number>(0);
   const [hovered, setHovered] = useState<number>(-1);
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     async function loadUser() {
-      if (!localStorage.getItem("access_token")) {
+      if (!getToken()) {
         // Guests may look around the store, but not the staff pages
         if (role === "CUSTOMER") {
           setIsGuest(true);
         } else {
-          router.replace("/login");
+          goToLogin();
         }
         return;
       }
@@ -53,7 +57,7 @@ export default function Workspace({ role, children }: WorkspaceProps) {
           router.replace(homes[profile.role]);
         }
       } catch (error) {
-        console.log(error);
+        setLoadError(getErrorMessage(error));
       }
     }
 
@@ -62,7 +66,12 @@ export default function Workspace({ role, children }: WorkspaceProps) {
     // The settings page sends this after saving, so the header shows the new email
     window.addEventListener("profile-changed", loadUser);
     return () => window.removeEventListener("profile-changed", loadUser);
-  }, [role, router]);
+  }, [role, router, attempt]);
+
+  function retry() {
+    setLoadError("");
+    setAttempt(attempt + 1);
+  }
 
   // On phones the menu is a row. This moves the current page to the middle of it.
   useEffect(() => {
@@ -139,7 +148,7 @@ export default function Workspace({ role, children }: WorkspaceProps) {
           <ThemeToggle />
           {isGuest ? (
             <Link
-              href="/login"
+              href={loginLink(pathname)}
               className="btn-primary h-10 px-4 whitespace-nowrap sm:px-6"
             >
               Sign in
@@ -200,7 +209,11 @@ export default function Workspace({ role, children }: WorkspaceProps) {
         </aside>
 
         <main className="min-w-0 flex-1 px-4 py-8 sm:px-9">
-          {role === "CUSTOMER" || user ? children : <p>Loading...</p>}
+          {role === "CUSTOMER" || user ? (
+            children
+          ) : (
+            <LoadState loadError={loadError} retry={retry} />
+          )}
         </main>
       </div>
     </>

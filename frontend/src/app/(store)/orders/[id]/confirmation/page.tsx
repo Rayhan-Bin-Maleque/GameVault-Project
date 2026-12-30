@@ -2,40 +2,34 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import Messages from "@/custom_components/Messages";
+import { useEffect } from "react";
+import LoadState from "@/custom_components/LoadState";
 import PageHeader from "@/custom_components/PageHeader";
-import { api, getErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatPrice, shortId } from "@/lib/format";
 import type { Order } from "@/lib/types";
+import useLoad from "@/lib/useLoad";
+
+async function loadOrder(id: string): Promise<Order> {
+  const response = await api.get(`/orders/${id}`);
+  return response.data;
+}
 
 export default function ConfirmationPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const [order, setOrder] = useState<Order>();
-  const [errorMsg, setErrorMsg] = useState<string>("");
+  const { data: order, loadError, retry } = useLoad(loadOrder, id);
+  const isPaid = order?.status === "confirmed" || order?.status === "completed";
 
+  // Only a paid order may show "Purchase complete"
   useEffect(() => {
-    async function loadOrder() {
-      try {
-        const response = await api.get(`/orders/${id}`);
-        const result: Order = response.data;
-        // Only a paid order may show "Purchase complete"
-        if (result.status === "confirmed" || result.status === "completed") {
-          setOrder(result);
-        } else {
-          router.replace(`/orders/${id}`);
-        }
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
+    if (order && !isPaid) {
+      router.replace(`/orders/${id}`);
     }
+  }, [order, isPaid, id, router]);
 
-    loadOrder();
-  }, [id, router]);
-
-  if (!order) {
-    return errorMsg ? <Messages errorMsg={errorMsg} /> : <p>Loading...</p>;
+  if (!order || !isPaid) {
+    return <LoadState loadError={loadError} retry={retry} />;
   }
 
   return (

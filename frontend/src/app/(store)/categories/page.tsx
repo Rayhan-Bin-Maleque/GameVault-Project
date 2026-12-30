@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import EmptyBox from "@/custom_components/EmptyBox";
-import Messages from "@/custom_components/Messages";
+import LoadState from "@/custom_components/LoadState";
 import PageHeader from "@/custom_components/PageHeader";
-import { api, getErrorMessage } from "@/lib/api";
 import { bannerImage } from "@/lib/format";
-import type { Category } from "@/lib/types";
+import { getCategories } from "@/lib/shop";
+import useLoad from "@/lib/useLoad";
 
 const colors = [
   "bg-[#1f5553]",
@@ -31,26 +30,11 @@ const pictures: Record<string, string> = {
 };
 
 export default function CategoriesPage() {
-  const [categories, setCategories] = useState<Category[]>();
-  const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadCategories() {
-      try {
-        const response = await api.get("/categories");
-        setCategories(response.data);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadCategories();
-  }, []);
+  const { data: categories, loadError, retry } = useLoad(getCategories);
 
   return (
     <>
       <PageHeader title="Categories" subtitle="Explore the store by genre." />
-      <Messages errorMsg={errorMsg} />
 
       {categories && categories.length > 0 ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -77,10 +61,10 @@ export default function CategoriesPage() {
             </section>
           ))}
         </div>
-      ) : errorMsg ? null : categories ? (
+      ) : categories ? (
         <EmptyBox text="No categories yet." />
       ) : (
-        <p>Loading...</p>
+        <LoadState loadError={loadError} retry={retry} />
       )}
     </>
   );

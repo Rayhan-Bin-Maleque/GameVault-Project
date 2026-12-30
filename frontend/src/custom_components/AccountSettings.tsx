@@ -1,59 +1,56 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import FormField from "@/custom_components/FormField";
+import LoadState from "@/custom_components/LoadState";
 import Messages from "@/custom_components/Messages";
 import PageHeader from "@/custom_components/PageHeader";
-import { api, getErrorMessage, signOut } from "@/lib/api";
+import { api, signOut } from "@/lib/api";
+import {
+  type ErrorData,
+  focusFirstError,
+  getServerErrors,
+  getZodErrors,
+} from "@/lib/formErrors";
+import { type ProfileData, profileSchema } from "@/lib/schemas";
+import useLoad from "@/lib/useLoad";
 
-type ProfileData = {
-  fullName: string;
-  email: string;
-};
-
-type ErrorData = {
-  fullName?: string;
-  email?: string;
-};
+async function loadProfile(): Promise<ProfileData> {
+  const response = await api.get("/users/profile");
+  return { fullName: response.data.fullName, email: response.data.email };
+}
 
 // All four roles have the same settings page
 export default function AccountSettings() {
-  const [formData, setFormData] = useState<ProfileData>();
+  // The loaded profile is also what the form changes
+  const {
+    data: formData,
+    setData: setFormData,
+    loadError,
+    retry,
+  } = useLoad(loadProfile);
   const [errorData, setErrorData] = useState<ErrorData>({});
   const [successMsg, setSuccessMsg] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
+  const [isSending, setIsSending] = useState<boolean>(false);
 
-  useEffect(() => {
-    async function loadProfile() {
-      try {
-        const response = await api.get("/users/profile");
-        setFormData({
-          fullName: response.data.fullName,
-          email: response.data.email,
-        });
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
+  function showErrors(errors: ErrorData) {
+    setErrorData(errors);
+    focusFirstError(errors);
+  }
+
+  function handleSubmit() {
+    setSuccessMsg("");
+    const result = profileSchema.safeParse(formData);
+    if (result.success) {
+      setErrorData({});
+      submitData(result.data);
+    } else {
+      showErrors(getZodErrors(result.error));
     }
-
-    loadProfile();
-  }, []);
-
-  // Same rules as UpdateProfileDto in the backend
-  function validation(data: ProfileData) {
-    const errorObj: ErrorData = {};
-
-    if (data.fullName.length < 2 || data.fullName.length > 120) {
-      errorObj.fullName = "Full name must be 2 to 120 characters";
-    }
-    if (!/^\S+@\S+\.\S+$/.test(data.email) || data.email.length > 150) {
-      errorObj.email = "Enter a valid email address";
-    }
-
-    setErrorData(errorObj);
-    return Object.keys(errorObj).length === 0;
   }
 
   async function submitData(data: ProfileData) {
+    setIsSending(true);
     try {
       const response = await api.patch("/users/profile", data);
       setFormData({
@@ -63,14 +60,15 @@ export default function AccountSettings() {
       setSuccessMsg("Your changes are saved");
       window.dispatchEvent(new Event("profile-changed"));
     } catch (error) {
-      setErrorMsg(getErrorMessage(error));
+      showErrors(getServerErrors(error, ["fullName", "email"]));
     }
+    setIsSending(false);
   }
 
   return (
     <>
       <PageHeader title="Account settings" subtitle="Manage your profile." />
-      <Messages successMsg={successMsg} errorMsg={errorMsg} />
+      <Messages successMsg={successMsg} errorMsg={errorData.form} />
 
       <div className="grid items-start gap-5 xl:grid-cols-[1fr_400px]">
         {formData ? (
@@ -79,15 +77,7 @@ export default function AccountSettings() {
             className="card"
             onSubmit={(e) => {
               e.preventDefault();
-              setSuccessMsg("");
-              setErrorMsg("");
-              const data = {
-                fullName: formData.fullName.trim(),
-                email: formData.email.trim(),
-              };
-              if (validation(data)) {
-                submitData(data);
-              }
+              handleSubmit();
             }}
           >
             <h2 className="text-xl font-semibold">Profile information</h2>
@@ -102,48 +92,38 @@ export default function AccountSettings() {
                 .join("")}
             </span>
 
-            <label htmlFor="fullName" className="label mt-6">
-              Full name
-            </label>
-            <input
-              id="fullName"
-              type="text"
-              autoComplete="name"
-              className="input"
-              aria-describedby="fullName-error"
-              value={formData.fullName}
-              onChange={(e) =>
-                setFormData({ ...formData, fullName: e.target.value })
-              }
-            />
-            <p id="fullName-error" className="error">
-              {errorData.fullName}
-            </p>
+            <div className="mt-6 space-y-5">
+              <FormField
+                id="fullName"
+                label="Full name"
+                autoComplete="name"
+                value={formData.fullName}
+                error={errorData.fullName}
+                onChange={(value) =>
+                  setFormData({ ...formData, fullName: value })
+                }
+              />
+              <FormField
+                id="email"
+                label="Email address"
+                type="email"
+                autoComplete="email"
+                value={formData.email}
+                error={errorData.email}
+                onChange={(value) => setFormData({ ...formData, email: value })}
+              />
+            </div>
 
-            <label htmlFor="email" className="label mt-5">
-              Email address
-            </label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              className="input"
-              aria-describedby="email-error"
-              value={formData.email}
-              onChange={(e) =>
-                setFormData({ ...formData, email: e.target.value })
-              }
-            />
-            <p id="email-error" className="error">
-              {errorData.email}
-            </p>
-
-            <button type="submit" className="btn-primary mt-6">
-              Save changes
+            <button
+              type="submit"
+              disabled={isSending}
+              className="btn-primary mt-6"
+            >
+              {isSending ? "Saving..." : "Save changes"}
             </button>
           </form>
         ) : (
-          <p>{errorMsg ? "" : "Loading..."}</p>
+          <LoadState loadError={loadError} retry={retry} />
         )}
 
         <section className="card">
