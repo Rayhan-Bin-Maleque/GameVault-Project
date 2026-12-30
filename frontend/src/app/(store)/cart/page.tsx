@@ -2,51 +2,54 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import EmptyBox from "@/custom_components/EmptyBox";
 import GameCover from "@/custom_components/GameCover";
 import HoldButton from "@/custom_components/HoldButton";
+import LoadState from "@/custom_components/LoadState";
 import Messages from "@/custom_components/Messages";
 import PageHeader from "@/custom_components/PageHeader";
 import { api, getErrorMessage } from "@/lib/api";
 import { formatPrice } from "@/lib/format";
 import { getGames } from "@/lib/shop";
 import type { CartItem, Game } from "@/lib/types";
+import useLoad from "@/lib/useLoad";
+
+type CartData = {
+  items: CartItem[];
+  games: Game[];
+};
+
+// Cart items only have a game ID, so names and prices come from the game list
+async function loadCart(): Promise<CartData> {
+  const response = await api.get("/cart");
+  return { items: response.data.items, games: await getGames() };
+}
 
 export default function CartPage() {
   const router = useRouter();
-  const [items, setItems] = useState<CartItem[]>();
-  const [games, setGames] = useState<Game[]>([]);
+  const { data: cart, setData: setCart, loadError, retry } = useLoad(loadCart);
   const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadCart() {
-      try {
-        // Cart items only have a game ID, so names and prices come from the game list
-        const response = await api.get("/cart");
-        setGames(await getGames());
-        setItems(response.data.items);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadCart();
-  }, []);
 
   async function handleRemove(itemId: string) {
     setErrorMsg("");
     try {
       await api.delete(`/cart/items/${itemId}`);
-      setItems((old) => old?.filter((item) => item.id !== itemId));
+      setCart(
+        (old) =>
+          old && {
+            ...old,
+            items: old.items.filter((item) => item.id !== itemId),
+          },
+      );
     } catch (error) {
       setErrorMsg(getErrorMessage(error));
     }
   }
 
-  const rows = (items ?? []).map((item) => ({
+  const rows = (cart?.items ?? []).map((item) => ({
     ...item,
-    game: games.find((game) => game.id === item.gameId),
+    game: cart?.games.find((game) => game.id === item.gameId),
   }));
   const total = rows.reduce(
     (sum, row) => sum + Number(row.game?.price ?? 0) * row.quantity,
@@ -131,14 +134,14 @@ export default function CartPage() {
             </Link>
           </section>
         </div>
-      ) : items ? (
+      ) : cart ? (
         <EmptyBox text="Your cart is empty.">
           <Link href="/games" className="btn-primary">
             Browse games
           </Link>
         </EmptyBox>
-      ) : errorMsg ? null : (
-        <p>Loading...</p>
+      ) : (
+        <LoadState loadError={loadError} retry={retry} />
       )}
     </>
   );

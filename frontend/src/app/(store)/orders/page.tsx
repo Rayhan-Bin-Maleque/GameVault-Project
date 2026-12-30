@@ -1,31 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import EmptyBox from "@/custom_components/EmptyBox";
-import Messages from "@/custom_components/Messages";
+import LoadState from "@/custom_components/LoadState";
 import PageHeader from "@/custom_components/PageHeader";
 import StatusText from "@/custom_components/StatusText";
-import { api, getErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDate, formatPrice, shortId } from "@/lib/format";
 import type { Order } from "@/lib/types";
+import useLoad from "@/lib/useLoad";
+
+async function loadOrders(): Promise<Order[]> {
+  const response = await api.get("/orders");
+  return response.data;
+}
 
 export default function OrdersPage() {
-  const [orders, setOrders] = useState<Order[]>();
-  const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadOrders() {
-      try {
-        const response = await api.get("/orders");
-        setOrders(response.data);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadOrders();
-  }, []);
+  const { data: orders, loadError, retry } = useLoad(loadOrders);
 
   return (
     <>
@@ -33,7 +24,6 @@ export default function OrdersPage() {
         title="Order history"
         subtitle="Track your purchases and order status."
       />
-      <Messages errorMsg={errorMsg} />
 
       {orders && orders.length > 0 ? (
         <div className="card overflow-x-auto p-0">
@@ -74,12 +64,12 @@ export default function OrdersPage() {
             </tbody>
           </table>
         </div>
-      ) : errorMsg ? null : orders ? (
+      ) : orders ? (
         <EmptyBox text="You have no orders yet.">
           <Link href="/games" className="btn-primary">Browse games</Link>
         </EmptyBox>
       ) : (
-        <p>Loading...</p>
+        <LoadState loadError={loadError} retry={retry} />
       )}
     </>
   );

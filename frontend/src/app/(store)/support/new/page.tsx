@@ -2,40 +2,34 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import FormField from "@/custom_components/FormField";
 import Messages from "@/custom_components/Messages";
 import PageHeader from "@/custom_components/PageHeader";
-import { api, getErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
+import {
+  type ErrorData,
+  focusFirstError,
+  getServerErrors,
+  getZodErrors,
+} from "@/lib/formErrors";
 import { formatWord } from "@/lib/format";
+import {
+  type TicketData,
+  ticketCategories,
+  ticketPriorities,
+  ticketSchema,
+} from "@/lib/schemas";
 
-type TicketData = {
-  subject: string;
-  category: string;
-  priority: string;
-  description: string;
-};
+// The category is empty until the customer selects one, so the form holds plain text
+type TicketForm = Record<keyof TicketData, string>;
 
-type ErrorData = {
-  subject?: string;
-  category?: string;
-  description?: string;
-};
-
-const categories = [
-  "ACCOUNT",
-  "PAYMENT",
-  "ORDER",
-  "GAME",
-  "TECHNICAL",
-  "REFUND",
-  "OTHER",
-];
-
-// URGENT also exists, but the backend does not let customers use it
-const priorities = ["LOW", "MEDIUM", "HIGH"];
+function toOption(word: string) {
+  return { value: word, label: formatWord(word) };
+}
 
 export default function NewTicketPage() {
   const router = useRouter();
-  const [formData, setFormData] = useState<TicketData>({
+  const [formData, setFormData] = useState<TicketForm>({
     subject: "",
     category: "",
     priority: "MEDIUM",
@@ -43,36 +37,29 @@ export default function NewTicketPage() {
   });
   const [errorData, setErrorData] = useState<ErrorData>({});
   const [isSending, setIsSending] = useState<boolean>(false);
-  const [errorMsg, setErrorMsg] = useState<string>("");
 
-  // Same rules as CreateTicketDto in the backend
-  function validation() {
-    const errorObj: ErrorData = {};
-    const subject = formData.subject.trim();
-
-    if (subject.length === 0) {
-      errorObj.subject = "Subject is required";
-    } else if (subject.length > 200) {
-      errorObj.subject = "Subject can be up to 200 characters";
-    }
-    if (formData.category === "") {
-      errorObj.category = "Select a category";
-    }
-    if (formData.description.trim().length === 0) {
-      errorObj.description = "Description is required";
-    }
-
-    setErrorData(errorObj);
-    return Object.keys(errorObj).length === 0;
+  function showErrors(errors: ErrorData) {
+    setErrorData(errors);
+    focusFirstError(errors);
   }
 
-  async function submitData() {
+  function handleSubmit() {
+    const result = ticketSchema.safeParse(formData);
+    if (result.success) {
+      setErrorData({});
+      submitData(result.data);
+    } else {
+      showErrors(getZodErrors(result.error));
+    }
+  }
+
+  async function submitData(data: TicketData) {
     setIsSending(true);
     try {
-      const response = await api.post("/support/tickets", formData);
+      const response = await api.post("/support/tickets", data);
       router.push(`/support/${response.data.id}`);
     } catch (error) {
-      setErrorMsg(getErrorMessage(error));
+      showErrors(getServerErrors(error, Object.keys(formData)));
       setIsSending(false);
     }
   }
@@ -89,96 +76,51 @@ export default function NewTicketPage() {
         className="card max-w-225"
         onSubmit={(e) => {
           e.preventDefault();
-          setErrorMsg("");
-          if (validation()) {
-            submitData();
-          }
+          handleSubmit();
         }}
       >
         <h2 className="mb-5 text-xl font-semibold">Ticket information</h2>
 
-        <label htmlFor="subject" className="label">
-          Subject
-        </label>
-        <input
+        <FormField
           id="subject"
-          type="text"
+          label="Subject"
           placeholder="Briefly describe the issue"
-          className="input"
-          aria-describedby="subject-error"
           value={formData.subject}
-          onChange={(e) =>
-            setFormData({ ...formData, subject: e.target.value })
-          }
+          error={errorData.subject}
+          onChange={(value) => setFormData({ ...formData, subject: value })}
         />
-        <p id="subject-error" className="error">
-          {errorData.subject}
-        </p>
-
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="category" className="label">
-              Category
-            </label>
-            <select
-              id="category"
-              className="input"
-              aria-describedby="category-error"
-              value={formData.category}
-              onChange={(e) =>
-                setFormData({ ...formData, category: e.target.value })
-              }
-            >
-              <option value="">Select a category</option>
-              {categories.map((category) => (
-                <option key={category} value={category}>
-                  {formatWord(category)}
-                </option>
-              ))}
-            </select>
-            <p id="category-error" className="error">
-              {errorData.category}
-            </p>
-          </div>
-          <div>
-            <label htmlFor="priority" className="label">
-              Priority
-            </label>
-            <select
-              id="priority"
-              className="input"
-              value={formData.priority}
-              onChange={(e) =>
-                setFormData({ ...formData, priority: e.target.value })
-              }
-            >
-              {priorities.map((priority) => (
-                <option key={priority} value={priority}>
-                  {formatWord(priority)}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="my-5 grid gap-5 sm:grid-cols-2">
+          <FormField
+            id="category"
+            label="Category"
+            options={[
+              { value: "", label: "Select a category" },
+              ...ticketCategories.map(toOption),
+            ]}
+            value={formData.category}
+            error={errorData.category}
+            onChange={(value) => setFormData({ ...formData, category: value })}
+          />
+          <FormField
+            id="priority"
+            label="Priority"
+            options={ticketPriorities.map(toOption)}
+            value={formData.priority}
+            error={errorData.priority}
+            onChange={(value) => setFormData({ ...formData, priority: value })}
+          />
         </div>
-
-        <label htmlFor="description" className="label mt-5">
-          Description
-        </label>
-        <textarea
+        <FormField
           id="description"
+          label="Description"
           placeholder="Explain what happened..."
-          className="input h-43 py-3"
-          aria-describedby="description-error"
+          textareaClass="h-43"
           value={formData.description}
-          onChange={(e) =>
-            setFormData({ ...formData, description: e.target.value })
-          }
+          error={errorData.description}
+          onChange={(value) => setFormData({ ...formData, description: value })}
         />
-        <p id="description-error" className="error">
-          {errorData.description}
-        </p>
 
-        <Messages errorMsg={errorMsg} />
+        <Messages errorMsg={errorData.form} />
         <button
           type="submit"
           disabled={isSending}

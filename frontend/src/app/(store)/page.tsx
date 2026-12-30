@@ -1,42 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import EmptyBox from "@/custom_components/EmptyBox";
 import GameCard from "@/custom_components/GameCard";
+import LoadState from "@/custom_components/LoadState";
 import Messages from "@/custom_components/Messages";
 import PageHeader from "@/custom_components/PageHeader";
-import { getErrorMessage } from "@/lib/api";
 import { bannerImage, formatPrice } from "@/lib/format";
-import { addToCart, getGames } from "@/lib/shop";
-import type { Game } from "@/lib/types";
+import { getGames } from "@/lib/shop";
+import useAddToCart from "@/lib/useAddToCart";
+import useLoad from "@/lib/useLoad";
 
 export default function HomePage() {
-  const [games, setGames] = useState<Game[]>();
-  const [successMsg, setSuccessMsg] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadGames() {
-      try {
-        setGames(await getGames());
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadGames();
-  }, []);
-
-  async function handleAdd(gameId: string) {
-    setSuccessMsg("");
-    setErrorMsg("");
-    try {
-      setSuccessMsg(await addToCart(gameId));
-    } catch (error) {
-      setErrorMsg(getErrorMessage(error));
-    }
-  }
+  const { data: games, loadError, retry } = useLoad(getGames);
+  const { add, successMsg, errorMsg } = useAddToCart();
 
   // The backend sends the newest game first
   const featured = games?.[0];
@@ -69,7 +46,7 @@ export default function HomePage() {
       ) : games ? (
         <EmptyBox text="No games in the store yet." />
       ) : (
-        <p>Loading...</p>
+        <LoadState loadError={loadError} retry={retry} />
       )}
 
       {games && games.length > 0 ? (
@@ -77,7 +54,7 @@ export default function HomePage() {
           <h2 className="mt-6 mb-4 text-[22px] font-semibold">Newest Games</h2>
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {games.slice(0, 6).map((game) => (
-              <GameCard key={game.id} game={game} onAdd={handleAdd} />
+              <GameCard key={game.id} game={game} onAdd={add} />
             ))}
           </div>
         </>

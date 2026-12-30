@@ -1,31 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import EmptyBox from "@/custom_components/EmptyBox";
-import Messages from "@/custom_components/Messages";
+import LoadState from "@/custom_components/LoadState";
 import PageHeader from "@/custom_components/PageHeader";
 import StatusText from "@/custom_components/StatusText";
-import { api, getErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { Ticket } from "@/lib/types";
+import useLoad from "@/lib/useLoad";
+
+async function loadTickets(): Promise<Ticket[]> {
+  const response = await api.get("/support/my-tickets");
+  return response.data;
+}
 
 export default function SupportPage() {
-  const [tickets, setTickets] = useState<Ticket[]>();
-  const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadTickets() {
-      try {
-        const response = await api.get("/support/my-tickets");
-        setTickets(response.data);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadTickets();
-  }, []);
+  const { data: tickets, loadError, retry } = useLoad(loadTickets);
 
   return (
     <>
@@ -37,7 +28,6 @@ export default function SupportPage() {
           New ticket
         </Link>
       </PageHeader>
-      <Messages errorMsg={errorMsg} />
 
       {tickets && tickets.length > 0 ? (
         <div className="card overflow-x-auto p-0">
@@ -75,10 +65,10 @@ export default function SupportPage() {
             </tbody>
           </table>
         </div>
-      ) : errorMsg ? null : tickets ? (
+      ) : tickets ? (
         <EmptyBox text="You have no tickets yet." />
       ) : (
-        <p>Loading...</p>
+        <LoadState loadError={loadError} retry={retry} />
       )}
 
       <section className="card mt-10">
