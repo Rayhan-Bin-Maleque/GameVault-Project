@@ -24,11 +24,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       );
     }
 
-    super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      ignoreExpiration: false,
-      secretOrKey: secret,
-    });
+  super({
+  jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+  ignoreExpiration: false,
+  secretOrKey: secret,
+  algorithms: ['HS256'],
+});
   }
 
   async validate(payload: { id: string }) {

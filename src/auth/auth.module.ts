@@ -45,11 +45,15 @@ import { RolesGuard } from './guards/roles.guard.js';
         }
 
         return {
-          secret,
-          signOptions: {
-            expiresIn: expiresIn as JwtSignOptions['expiresIn'],
-          },
-        };
+  secret,
+  signOptions: {
+    algorithm: 'HS256',
+    expiresIn: expiresIn as JwtSignOptions['expiresIn'],
+  },
+  verifyOptions: {
+    algorithms: ['HS256'],
+  },
+};
       },
     }),
   ],
