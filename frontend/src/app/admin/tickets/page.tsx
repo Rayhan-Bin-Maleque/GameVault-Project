@@ -9,42 +9,185 @@ import { api, getErrorMessage } from "@/lib/api";
 import { formatWord } from "@/lib/format";
 import type { Ticket, User } from "@/lib/types";
 
+type TicketData = {
+  tickets: Ticket[];
+  agents: User[];
+};
+
+async function fetchTicketData(): Promise<TicketData> {
+  const [staffResponse, ticketsResponse] =
+    await Promise.all([
+      api.get("/admin/staff"),
+      api.get("/admin/support/tickets"),
+    ]);
+
+  const staff: User[] = staffResponse.data.staff;
+
+  return {
+    tickets: ticketsResponse.data,
+    agents: staff.filter(
+      (user) =>
+        user.role === "SUPPORT" && user.isActive,
+    ),
+  };
+}
+
 export default function AdminTicketsPage() {
-  const [tickets, setTickets] = useState<Ticket[]>();
-  const [agents, setAgents] = useState<User[]>([]);
-  const [successMsg, setSuccessMsg] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
+  const [data, setData] = useState<TicketData>();
+
+  const [loading, setLoading] = useState(true);
+  const [dataReady, setDataReady] = useState(false);
+
+  const [assigningTicketId, setAssigningTicketId] =
+    useState<string | null>(null);
+
+  const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const tickets = data?.tickets;
+  const agents = data?.agents ?? [];
+
+  const isBusy =
+    loading || assigningTicketId !== null;
+
+  // Initial data loading
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        const staffResponse = await api.get("/admin/staff");
-        const staff: User[] = staffResponse.data.staff;
-        setAgents(
-          staff.filter((user) => user.role === "SUPPORT" && user.isActive),
-        );
-        const response = await api.get("/admin/support/tickets");
-        setTickets(response.data);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
+    let cancelled = false;
 
-    loadData();
+    fetchTicketData()
+      .then((result) => {
+        if (cancelled) return;
+
+        setData(result);
+        setDataReady(true);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+
+        setErrorMsg(getErrorMessage(error));
+        setDataReady(false);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  async function handleAssign(ticketId: string, supportAgentId: string) {
+  // Reload ticket and agent information
+
+  async function handleReload() {
+    if (isBusy) return;
+
+    setLoading(true);
     setSuccessMsg("");
     setErrorMsg("");
+
     try {
-      await api.patch(`/admin/support/tickets/${ticketId}/assign`, {
-        supportAgentId,
-      });
-      const response = await api.get("/admin/support/tickets");
-      setTickets(response.data);
-      setSuccessMsg("Ticket assigned");
+      const result = await fetchTicketData();
+
+      setData(result);
+      setDataReady(true);
     } catch (error) {
+      setDataReady(false);
       setErrorMsg(getErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // Assign or reassign support ticket
+
+  async function handleAssign(
+    ticketId: string,
+    supportAgentId: string,
+  ) {
+    if (
+      isBusy ||
+      !dataReady ||
+      !supportAgentId
+    ) {
+      return;
+    }
+
+    const ticket = tickets?.find(
+      (item) => item.id === ticketId,
+    );
+
+    if (!ticket) return;
+
+    if (
+      ticket.status === "RESOLVED" ||
+      ticket.status === "CLOSED"
+    ) {
+      setErrorMsg(
+        "Resolved or closed tickets cannot be assigned.",
+      );
+      return;
+    }
+
+    if (
+      ticket.assignedTo?.id === supportAgentId
+    ) {
+      return;
+    }
+
+    const selectedAgent = agents.find(
+      (agent) =>
+        agent.id === supportAgentId &&
+        agent.isActive,
+    );
+
+    if (!selectedAgent) {
+      setErrorMsg(
+        "Select an active support agent.",
+      );
+      return;
+    }
+
+    setAssigningTicketId(ticketId);
+    setSuccessMsg("");
+    setErrorMsg("");
+
+    try {
+      await api.patch(
+        `/admin/support/tickets/${ticketId}/assign`,
+        { supportAgentId },
+      );
+
+      setSuccessMsg(
+        ticket.assignedTo
+          ? "Ticket reassigned successfully."
+          : "Ticket assigned successfully.",
+      );
+
+      try {
+        const result = await fetchTicketData();
+
+        setData(result);
+        setDataReady(true);
+      } catch (error) {
+        setDataReady(false);
+
+        setErrorMsg(
+          `Assignment saved, but data could not be refreshed. ${
+            getErrorMessage(error)
+          } Click Reload to continue.`,
+        );
+      }
+    } catch (error) {
+      setDataReady(false);
+
+      setErrorMsg(
+        `${getErrorMessage(error)} Reload tickets before retrying.`,
+      );
+    } finally {
+      setAssigningTicketId(null);
     }
   }
 
@@ -52,15 +195,38 @@ export default function AdminTicketsPage() {
     <>
       <PageHeader
         title="Support tickets"
-        subtitle="Give each ticket to a support agent."
+        subtitle="Assign and manage customer support tickets."
       />
-      <Messages successMsg={successMsg} errorMsg={errorMsg} />
 
-      {tickets && agents.length === 0 ? (
-        <p className="mb-5 text-warning">
-          There is no active support agent yet. Add one on the Users page.
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+        <p className="text-sm text-muted">
+          Total tickets: {tickets?.length ?? "—"}
+          {" | "}
+          Active agents:{" "}
+          {dataReady ? agents.length : "—"}
         </p>
-      ) : null}
+
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={isBusy}
+          onClick={handleReload}
+        >
+          {loading ? "Loading..." : "Reload"}
+        </button>
+      </div>
+
+      <Messages
+        successMsg={successMsg}
+        errorMsg={errorMsg}
+      />
+
+      {dataReady && agents.length === 0 && (
+        <p className="mb-5 text-warning">
+          There are no active support agents.
+          Add or activate one from the Users page.
+        </p>
+      )}
 
       {tickets && tickets.length > 0 ? (
         <div className="card table-scroll">
@@ -75,66 +241,134 @@ export default function AdminTicketsPage() {
                 <th>Agent</th>
               </tr>
             </thead>
+
             <tbody>
-              {tickets.map((ticket) => (
-                <tr key={ticket.id}>
-                  <td data-label="Ticket" className="font-semibold whitespace-nowrap">
-                    {ticket.ticketNumber}
-                  </td>
-                  <td data-label="Subject" className="wrap-anywhere">{ticket.subject}</td>
-                  <td data-label="Customer" className="wrap-anywhere">{ticket.customer?.fullName}</td>
-                  <td data-label="Priority">{formatWord(ticket.priority)}</td>
-                  <td data-label="Status">
-                    <StatusText status={ticket.status} />
-                    {ticket.reopenRequestedAt ? (
-                      <span className="block text-sm text-warning">
-                        Asked to reopen
-                      </span>
-                    ) : null}
-                  </td>
-                  <td data-label="Agent">
-                    {ticket.status === "RESOLVED" ||
-                    ticket.status === "CLOSED" ? (
-                      (ticket.assignedTo?.fullName ?? "None")
-                    ) : (
-                      <select
-                        aria-label={`Agent for ${ticket.ticketNumber}`}
-                        className="input h-10 min-w-40"
-                        value={ticket.assignedTo?.id ?? ""}
-                        onChange={(e) =>
-                          handleAssign(ticket.id, e.target.value)
-                        }
-                      >
-                        <option value="" disabled>
-                          Choose an agent
-                        </option>
-                        {/* An agent who was deactivated is not in the list anymore */}
-                        {ticket.assignedTo &&
-                        !agents.some(
-                          (agent) => agent.id === ticket.assignedTo?.id,
-                        ) ? (
-                          <option value={ticket.assignedTo.id} disabled>
-                            {ticket.assignedTo.fullName} (inactive)
-                          </option>
-                        ) : null}
-                        {agents.map((agent) => (
-                          <option key={agent.id} value={agent.id}>
-                            {agent.fullName}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {tickets.map((ticket) => {
+                const isLocked =
+                  ticket.status === "RESOLVED" ||
+                  ticket.status === "CLOSED";
+
+                const isAssigning =
+                  assigningTicketId === ticket.id;
+
+                return (
+                  <tr key={ticket.id}>
+                    <td
+                      data-label="Ticket"
+                      className="font-semibold whitespace-nowrap"
+                    >
+                      {ticket.ticketNumber}
+                    </td>
+
+                    <td
+                      data-label="Subject"
+                      className="wrap-anywhere"
+                    >
+                      {ticket.subject}
+                    </td>
+
+                    <td
+                      data-label="Customer"
+                      className="wrap-anywhere"
+                    >
+                      {ticket.customer?.fullName ??
+                        "Unknown"}
+                    </td>
+
+                    <td data-label="Priority">
+                      {formatWord(ticket.priority)}
+                    </td>
+
+                    <td data-label="Status">
+                      <StatusText
+                        status={ticket.status}
+                      />
+
+                      {ticket.reopenRequestedAt && (
+                        <span className="block text-sm text-warning">
+                          Asked to reopen
+                        </span>
+                      )}
+                    </td>
+
+                    <td data-label="Agent">
+                      {isLocked ? (
+                        ticket.assignedTo?.fullName ??
+                        "None"
+                      ) : (
+                        <>
+                          <select
+                            aria-label={`Agent for ${ticket.ticketNumber}`}
+                            className="input h-10 min-w-40"
+                            value={
+                              ticket.assignedTo?.id ??
+                              ""
+                            }
+                            disabled={
+                              isBusy ||
+                              !dataReady ||
+                              agents.length === 0
+                            }
+                            onChange={(e) =>
+                              handleAssign(
+                                ticket.id,
+                                e.target.value,
+                              )
+                            }
+                          >
+                            <option value="" disabled>
+                              Choose an agent
+                            </option>
+
+                            {ticket.assignedTo &&
+                              !agents.some(
+                                (agent) =>
+                                  agent.id ===
+                                  ticket.assignedTo?.id,
+                              ) && (
+                                <option
+                                  value={
+                                    ticket.assignedTo.id
+                                  }
+                                  disabled
+                                >
+                                  {
+                                    ticket.assignedTo
+                                      .fullName
+                                  }
+                                  {" (inactive or unavailable)"}
+                                </option>
+                              )}
+
+                            {agents.map((agent) => (
+                              <option
+                                key={agent.id}
+                                value={agent.id}
+                              >
+                                {agent.fullName}
+                              </option>
+                            ))}
+                          </select>
+
+                          {isAssigning && (
+                            <p className="mt-1 text-sm text-muted">
+                              Saving assignment...
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-      ) : errorMsg ? null : tickets ? (
+      ) : loading ? (
+        <p>Loading support tickets...</p>
+      ) : tickets ? (
         <EmptyBox text="There are no tickets." />
-      ) : (
-        <p>Loading...</p>
-      )}
+      ) : null}
     </>
   );
 }

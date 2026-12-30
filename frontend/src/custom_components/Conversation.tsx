@@ -1,29 +1,38 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import FormField from "@/custom_components/FormField";
-import LoadState from "@/custom_components/LoadState";
-import Messages from "@/custom_components/Messages";
-import { api } from "@/lib/api";
 import {
   type ErrorData,
   focusFirstError,
   getServerErrors,
   getZodErrors,
 } from "@/lib/formErrors";
-import { formatTime } from "@/lib/format";
 import { messageSchema } from "@/lib/schemas";
-import type { Ticket, TicketMessage } from "@/lib/types";
 import useLoad from "@/lib/useLoad";
+
+import Messages from "@/custom_components/Messages";
+
+import { api, getErrorMessage } from "@/lib/api";
+import { formatTime } from "@/lib/format";
+
+import type {
+  Ticket,
+  TicketMessage,
+} from "@/lib/types";
 
 type ConversationProps = {
   ticket: Ticket;
-  // The customer and the agent use different endpoints for the same messages
   messagesUrl: string;
 };
 
-async function loadMessages(url: string): Promise<TicketMessage[]> {
-  const response = await api.get(url);
+async function fetchMessages(
+  messagesUrl: string,
+): Promise<TicketMessage[]> {
+  const response = await api.get<TicketMessage[]>(
+    messagesUrl,
+  );
+
   return response.data;
 }
 
@@ -31,118 +40,268 @@ export default function Conversation({
   ticket,
   messagesUrl,
 }: ConversationProps) {
-  const {
-    data: messages,
-    setData: setMessages,
-    loadError,
-    retry,
-  } = useLoad(loadMessages, messagesUrl);
-  const [reply, setReply] = useState<string>("");
-  const [isSending, setIsSending] = useState<boolean>(false);
+  return (
+    <ConversationContent
+      key={messagesUrl}
+      ticket={ticket}
+      messagesUrl={messagesUrl}
+    />
+  );
+}
+
+function ConversationContent({
+  ticket,
+  messagesUrl,
+}: ConversationProps) {
+  const { data: messages, setData: setMessages, loadError } = useLoad(fetchMessages, messagesUrl);
+
+  const [reply, setReply] = useState("");
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [isSending, setIsSending] = useState(false);
   const [errorData, setErrorData] = useState<ErrorData>({});
 
-  function showErrors(errors: ErrorData) {
-    setErrorData(errors);
-    focusFirstError(errors);
-  }
+  const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
-  function handleSubmit() {
-    const result = messageSchema.safeParse({ message: reply });
-    if (result.success) {
-      setErrorData({});
-      sendReply(result.data.message);
-    } else {
-      showErrors(getZodErrors(result.error));
+  const requestLock = useRef(false);
+
+  const dataReady = messages !== undefined;
+  const loading = refreshing || (!dataReady && !loadError && !errorMsg && !isSending);
+  const isBusy = loading || isSending;
+
+  const isFinished =
+    ticket.status === "RESOLVED" ||
+    ticket.status === "CLOSED";
+
+  // Reload conversation
+
+  async function handleReload() {
+    if (isBusy || requestLock.current) {
+      return;
     }
-  }
 
-  async function sendReply(message: string) {
-    setIsSending(true);
+    requestLock.current = true;
+
+    setRefreshing(true);
+    setErrorMsg("");
+    setSuccessMsg("");
+    setErrorData({});
+
     try {
-      await api.post(messagesUrl, { message });
-      setReply("");
-      setMessages(await loadMessages(messagesUrl));
+      const result = await fetchMessages(
+        messagesUrl,
+      );
+
+      setMessages(result);
     } catch (error) {
-      // Such as "This ticket cannot receive messages", so not beside the field
-      showErrors(getServerErrors(error, []));
+      setMessages(undefined);
+      setErrorMsg(getErrorMessage(error));
+    } finally {
+      setRefreshing(false);
+      requestLock.current = false;
     }
-    setIsSending(false);
   }
 
-  const isFinished = ticket.status === "RESOLVED" || ticket.status === "CLOSED";
+  // Send customer message or agent reply
+
+  async function sendReply() {
+    if (
+      isBusy ||
+      !dataReady ||
+      requestLock.current
+    ) {
+      return;
+    }
+
+    setSuccessMsg("");
+    setErrorMsg("");
+
+    if (isFinished) {
+      setErrorMsg(
+        "Resolved or closed tickets cannot receive new messages.",
+      );
+      return;
+    }
+
+    setErrorData({});
+    const result = messageSchema.safeParse({ message: reply });
+    if (!result.success) {
+      const errors = getZodErrors(result.error);
+      setErrorData(errors);
+      focusFirstError(errors);
+      return;
+    }
+    const { message } = result.data;
+
+    requestLock.current = true;
+    setIsSending(true);
+
+    try {
+      await api.post(messagesUrl, {
+        message,
+      });
+
+      setReply("");
+      setSuccessMsg("Message sent successfully.");
+
+      try {
+        const updatedMessages =
+          await fetchMessages(messagesUrl);
+
+        setMessages(updatedMessages);
+      } catch (error) {
+        setMessages(undefined);
+
+        setErrorMsg(
+          `Message sent, but conversation refresh failed. ${
+            getErrorMessage(error)
+          } Click Refresh messages.`,
+        );
+      }
+    } catch (error) {
+      setMessages(undefined);
+
+      setErrorMsg(
+        `${getServerErrors(error, []).form ?? getErrorMessage(error)} Refresh messages and check whether your message was received before trying again.`,
+      );
+    } finally {
+      setIsSending(false);
+      requestLock.current = false;
+    }
+  }
 
   return (
     <section className="card">
-      <h2 className="mb-4 text-xl font-semibold">Conversation</h2>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">
+          Conversation
+        </h2>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={isBusy}
+          onClick={handleReload}
+        >
+          {loading
+            ? "Loading..."
+            : "Refresh messages"}
+        </button>
+      </div>
 
       <ul className="space-y-5">
+        {/* Original customer message */}
+
         <li className="mr-auto w-fit max-w-[83%] min-w-1/2 rounded-lg bg-surface p-5">
           <p className="text-sm font-semibold text-cyan">
-            Customer · {formatTime(ticket.createdAt)}
+            Customer ·{" "}
+            {formatTime(ticket.createdAt)}
           </p>
+
           <p className="mt-2 wrap-break-word whitespace-pre-line">
             {ticket.description}
           </p>
         </li>
-        {messages?.map((item) => (
-          <li
-            key={item.id}
-            className={`w-fit max-w-[83%] min-w-1/2 rounded-lg p-5 ${
-              item.sender.role === "SUPPORT"
-                ? "ml-auto bg-bubble"
-                : "mr-auto bg-surface"
-            }`}
-          >
-            <p
-              className={`text-sm font-semibold ${
-                item.sender.role === "SUPPORT" ? "text-accent" : "text-cyan"
-              }`}
-            >
-              {item.sender.role === "SUPPORT" ? "Support" : "Customer"} ·{" "}
-              {formatTime(item.createdAt)}
-            </p>
-            <p className="mt-2 wrap-break-word whitespace-pre-line">
-              {item.message}
-            </p>
-          </li>
-        ))}
+
+        {/* Conversation history */}
+
+        {messages?.map((item) => {
+            const isSupport =
+              item.sender?.role === "SUPPORT";
+
+            const senderName = isSupport
+              ? "Support"
+              : item.sender?.role === "CUSTOMER"
+                ? "Customer"
+                : "Unknown sender";
+
+            return (
+              <li
+                key={item.id}
+                className={`w-fit max-w-[83%] min-w-1/2 rounded-lg p-5 ${
+                  isSupport
+                    ? "ml-auto bg-bubble"
+                    : "mr-auto bg-surface"
+                }`}
+              >
+                <p
+                  className={`text-sm font-semibold ${
+                    isSupport
+                      ? "text-accent"
+                      : "text-cyan"
+                  }`}
+                >
+                  {senderName} ·{" "}
+                  {formatTime(item.createdAt)}
+                </p>
+
+                <p className="mt-2 wrap-break-word whitespace-pre-line">
+                  {item.message}
+                </p>
+              </li>
+            );
+          })}
       </ul>
 
-      {messages ? null : (
-        <div className="mt-5">
-          <LoadState loadError={loadError} retry={retry} />
-        </div>
+      {loading && (
+        <p className="mt-5 text-sm text-muted">
+          Loading conversation...
+        </p>
       )}
-      <Messages errorMsg={errorData.form} />
+
+      {messages?.length === 0 &&
+        !loading && (
+          <p className="mt-5 text-sm text-muted">
+            No additional messages yet.
+          </p>
+        )}
+
+      <Messages
+        successMsg={successMsg}
+        errorMsg={errorMsg || (!dataReady && !loading ? loadError : "")}
+      />
+
+      {/* Message input */}
 
       {isFinished ? (
         <p className="mt-6 text-muted">
-          This ticket is {ticket.status.toLowerCase()}, so it cannot get new
-          messages.
+          This ticket is{" "}
+          {ticket.status.toLowerCase()},
+          so it cannot receive new messages.
         </p>
       ) : (
         <form
           className="mt-8"
           onSubmit={(e) => {
             e.preventDefault();
-            handleSubmit();
+            sendReply();
           }}
         >
-          <FormField
-            id="message"
-            label="Reply"
-            placeholder="Type your message..."
-            textareaClass="h-25"
-            value={reply}
-            error={errorData.message}
-            onChange={setReply}
-          />
+          <fieldset disabled={isBusy || !dataReady}>
+            <FormField
+              id="message"
+              label="Reply"
+              placeholder="Type your message..."
+              textareaClass="h-25"
+              value={reply}
+              error={errorData.message}
+              onChange={setReply}
+            />
+          </fieldset>
+
           <button
             type="submit"
-            disabled={isSending}
             className="btn-primary mt-5 ml-auto flex"
+            disabled={
+              isBusy ||
+              !dataReady ||
+              !reply.trim()
+            }
           >
-            {isSending ? "Sending..." : "Send reply"}
+            {isSending
+              ? "Sending..."
+              : "Send reply"}
           </button>
         </form>
       )}
