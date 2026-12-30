@@ -144,4 +144,3 @@ describe('AdminService - Email Normalization', () => {
     },
   );
 });
-

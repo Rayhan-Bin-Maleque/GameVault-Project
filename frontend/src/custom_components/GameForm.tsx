@@ -1,37 +1,32 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import {
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useRef, useState } from "react";
+import FormField from "@/custom_components/FormField";
+import LoadState from "@/custom_components/LoadState";
 
 import GameCover from "@/custom_components/GameCover";
 import Messages from "@/custom_components/Messages";
 
-import { api, getErrorMessage } from "@/lib/api";
-import type { Category, PublisherGame } from "@/lib/types";
+import { api } from "@/lib/api";
+import {
+  type ErrorData,
+  focusFirstError,
+  getServerErrors,
+  getZodErrors,
+} from "@/lib/formErrors";
+import { type GameFormData, gameSchema } from "@/lib/schemas";
+import { getCategories } from "@/lib/shop";
+import type { PublisherGame } from "@/lib/types";
+import useLoad from "@/lib/useLoad";
 
 type GameFormProps = {
   game?: PublisherGame;
 };
 
-type GameData = {
-  title: string;
-  price: string;
-  releaseDate: string;
-  description: string;
-  imageUrl: string;
-};
-
-type ErrorData = Partial<
-  Record<keyof GameData, string>
->;
-
 function getInitialData(
   game?: PublisherGame,
-): GameData {
+): GameFormData {
   return {
     title: game?.title ?? "",
     price: String(game?.price ?? ""),
@@ -57,7 +52,7 @@ function GameFormContent({
 }: GameFormProps) {
   const router = useRouter();
 
-  const [formData, setFormData] = useState<GameData>(
+  const [formData, setFormData] = useState<GameFormData>(
     () => getInitialData(game),
   );
 
@@ -65,13 +60,10 @@ function GameFormContent({
     game?.categories ?? [],
   );
 
-  const [categories, setCategories] =
-    useState<Category[]>();
+  const { data: categories, loadError, retry } = useLoad(getCategories);
 
   const [errorData, setErrorData] =
     useState<ErrorData>({});
-
-  const [errorMsg, setErrorMsg] = useState("");
 
   const [pendingAction, setPendingAction] =
     useState<"save" | "status" | null>(null);
@@ -88,32 +80,10 @@ function GameFormContent({
       (genre) => !originalGenres.includes(genre),
     );
 
-  // Load available categories
-
-  useEffect(() => {
-    let cancelled = false;
-
-    api.get<Category[]>("/categories")
-      .then((response) => {
-        if (!cancelled) {
-          setCategories(response.data);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMsg(getErrorMessage(error));
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // Update form field
 
   function updateField(
-    field: keyof GameData,
+    field: keyof GameFormData,
     value: string,
   ) {
     setFormData((previous) => ({
@@ -122,61 +92,9 @@ function GameFormContent({
     }));
   }
 
-  // Validate game information
-
-  function validation(): boolean {
-    const errors: ErrorData = {};
-
-    const title = formData.title.trim();
-    const description = formData.description.trim();
-    const imageUrl = formData.imageUrl.trim();
-    const priceText = formData.price.trim();
-    const price = Number(priceText);
-
-    if (title.length === 0 || title.length > 150) {
-      errors.title =
-        "Title must be 1 to 150 characters.";
-    }
-
-    if (!/^\d+(\.\d{1,2})?$/.test(priceText)) {
-      errors.price =
-        "Enter a valid price like 19.99.";
-    } else if (
-      !Number.isFinite(price) ||
-      price <= 0 ||
-      price > 99999999.99
-    ) {
-      errors.price =
-        "Price must be between 0.01 and 99,999,999.99.";
-    }
-
-    if (!formData.releaseDate) {
-      errors.releaseDate =
-        "Release date is required.";
-    }
-
-    if (
-      description.length === 0 ||
-      description.length > 2000
-    ) {
-      errors.description =
-        "Description must be 1 to 2000 characters.";
-    }
-
-    if (
-      imageUrl !== "" &&
-      (
-        !/^https?:\/\/\S+$/.test(imageUrl) ||
-        imageUrl.length > 500
-      )
-    ) {
-      errors.imageUrl =
-        "Enter a valid HTTP or HTTPS image URL.";
-    }
-
+  function showErrors(errors: ErrorData) {
     setErrorData(errors);
-
-    return Object.keys(errors).length === 0;
+    focusFirstError(errors);
   }
 
   // Execute only one mutation at a time
@@ -189,16 +107,18 @@ function GameFormContent({
 
     requestLock.current = true;
     setPendingAction(action);
-    setErrorMsg("");
+    setErrorData({});
 
     try {
       await request();
 
       router.push("/publisher/games");
     } catch (error) {
-      setErrorMsg(getErrorMessage(error));
       setPendingAction(null);
       requestLock.current = false;
+      setErrorData(
+        getServerErrors(error, action === "save" ? Object.keys(formData) : []),
+      );
     }
   }
 
@@ -213,17 +133,14 @@ function GameFormContent({
       return;
     }
 
-    setErrorMsg("");
+    setErrorData({});
+    const result = gameSchema.safeParse(formData);
+    if (!result.success) {
+      showErrors(getZodErrors(result.error));
+      return;
+    }
 
-    if (!validation()) return;
-
-    const data = {
-      title: formData.title.trim(),
-      description: formData.description.trim(),
-      price: Number(formData.price),
-      releaseDate: formData.releaseDate,
-      imageUrl: formData.imageUrl.trim() || null,
-    };
+    const data = result.data;
 
     const categoryIds = categories
       .filter((category) =>
@@ -235,9 +152,9 @@ function GameFormContent({
       (!game || genresChanged) &&
       categoryIds.length !== genres.length
     ) {
-      setErrorMsg(
-        "The category list has changed. Reload the page before updating genres.",
-      );
+      setErrorData({
+        form: "The category list has changed. Reload the page before updating genres.",
+      });
       return;
     }
 
@@ -301,12 +218,10 @@ function GameFormContent({
   }
 
   if (!categories) {
-    return errorMsg ? (
-      <Messages errorMsg={errorMsg} />
-    ) : (
-      <p>Loading game form...</p>
-    );
+    return <LoadState loadError={loadError} retry={retry} />;
   }
+
+  const preview = gameSchema.shape.imageUrl.safeParse(formData.imageUrl);
 
   return (
     <form
@@ -325,26 +240,14 @@ function GameFormContent({
             Game information
           </h2>
 
-          <label htmlFor="title" className="label">
-            Game title
-          </label>
-
-          <input
+          <FormField
             id="title"
-            type="text"
+            label="Game title"
             placeholder="Enter game title"
-            className="input"
-            maxLength={150}
-            aria-describedby="title-error"
             value={formData.title}
-            onChange={(e) =>
-              updateField("title", e.target.value)
-            }
+            error={errorData.title}
+            onChange={(value) => updateField("title", value)}
           />
-
-          <p id="title-error" className="error">
-            {errorData.title}
-          </p>
 
           <fieldset className="mt-4">
             <legend className="label">
@@ -391,83 +294,34 @@ function GameFormContent({
             )}
           </fieldset>
 
-          <div className="mt-5 grid gap-5 sm:grid-cols-2">
-            <div>
-              <label htmlFor="price" className="label">
-                Price (USD)
-              </label>
-
-              <input
-                id="price"
-                type="text"
-                inputMode="decimal"
-                placeholder="0.00"
-                className="input"
-                aria-describedby="price-error"
-                value={formData.price}
-                onChange={(e) =>
-                  updateField("price", e.target.value)
-                }
-              />
-
-              <p id="price-error" className="error">
-                {errorData.price}
-              </p>
-            </div>
-
-            <div>
-              <label
-                htmlFor="releaseDate"
-                className="label"
-              >
-                Release date
-              </label>
-
-              <input
-                id="releaseDate"
-                type="date"
-                className="input"
-                aria-describedby="releaseDate-error"
-                value={formData.releaseDate}
-                onChange={(e) =>
-                  updateField(
-                    "releaseDate",
-                    e.target.value,
-                  )
-                }
-              />
-
-              <p id="releaseDate-error" className="error">
-                {errorData.releaseDate}
-              </p>
-            </div>
+          <div className="my-5 grid gap-5 sm:grid-cols-2">
+            <FormField
+              id="price"
+              label="Price (USD)"
+              inputMode="decimal"
+              placeholder="0.00"
+              value={formData.price}
+              error={errorData.price}
+              onChange={(value) => updateField("price", value)}
+            />
+            <FormField
+              id="releaseDate"
+              label="Release date"
+              type="date"
+              value={formData.releaseDate}
+              error={errorData.releaseDate}
+              onChange={(value) => updateField("releaseDate", value)}
+            />
           </div>
-
-          <label
-            htmlFor="description"
-            className="label mt-4"
-          >
-            Description
-          </label>
-
-          <textarea
+          <FormField
             id="description"
-            className="input h-35 py-3"
+            label="Description"
             placeholder="Describe your game..."
-            maxLength={2000}
-            aria-describedby="description-error"
+            textareaClass="h-35"
             value={formData.description}
-            onChange={(e) =>
-              updateField(
-                "description",
-                e.target.value,
-              )
-            }
+            error={errorData.description}
+            onChange={(value) => updateField("description", value)}
           />
-
-          <p id="description-error" className="error">
-            {errorData.description}
-          </p>
 
           {game && (
             <p className="mt-4 text-sm text-muted">
@@ -478,7 +332,7 @@ function GameFormContent({
             </p>
           )}
 
-          <Messages errorMsg={errorMsg} />
+          <Messages errorMsg={errorData.form} />
 
           <div className="mt-6 flex flex-wrap gap-4">
             <button
@@ -530,42 +384,21 @@ function GameFormContent({
             title={
               formData.title || "Cover preview"
             }
-            imageUrl={
-              /^https?:\/\/\S+$/.test(
-                formData.imageUrl.trim(),
-              )
-                ? formData.imageUrl.trim()
-                : null
-            }
+            imageUrl={preview.success ? preview.data : null}
             className="h-50 text-lg"
           />
 
-          <label
-            htmlFor="imageUrl"
-            className="label mt-5"
-          >
-            Image link (optional)
-          </label>
-
-          <input
-            id="imageUrl"
-            type="url"
-            placeholder="https://..."
-            className="input"
-            maxLength={500}
-            aria-describedby="imageUrl-error"
-            value={formData.imageUrl}
-            onChange={(e) =>
-              updateField(
-                "imageUrl",
-                e.target.value,
-              )
-            }
-          />
-
-          <p id="imageUrl-error" className="error">
-            {errorData.imageUrl}
-          </p>
+          <div className="mt-5">
+            <FormField
+              id="imageUrl"
+              label="Image link (optional)"
+              type="url"
+              placeholder="https://..."
+              value={formData.imageUrl}
+              error={errorData.imageUrl}
+              onChange={(value) => updateField("imageUrl", value)}
+            />
+          </div>
         </section>
       </fieldset>
     </form>

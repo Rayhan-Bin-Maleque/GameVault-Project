@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import EmptyBox from "@/custom_components/EmptyBox";
-import Messages from "@/custom_components/Messages";
+import LoadState from "@/custom_components/LoadState";
 import PageHeader from "@/custom_components/PageHeader";
 import PopCard from "@/custom_components/PopCard";
-import { api, getErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import useLoad from "@/lib/useLoad";
 
 type LibraryItem = {
   gameId: string;
@@ -15,22 +15,13 @@ type LibraryItem = {
   game: { title: string; imageUrl: string | null };
 };
 
+async function loadLibrary(): Promise<LibraryItem[]> {
+  const response = await api.get("/orders/library");
+  return response.data.games;
+}
+
 export default function LibraryPage() {
-  const [items, setItems] = useState<LibraryItem[]>();
-  const [errorMsg, setErrorMsg] = useState<string>("");
-
-  useEffect(() => {
-    async function loadLibrary() {
-      try {
-        const response = await api.get("/orders/library");
-        setItems(response.data.games);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadLibrary();
-  }, []);
+  const { data: items, loadError, retry } = useLoad(loadLibrary);
 
   return (
     <>
@@ -38,7 +29,6 @@ export default function LibraryPage() {
         title="My library"
         subtitle="All your purchased games in one place."
       />
-      <Messages errorMsg={errorMsg} />
 
       {items && items.length > 0 ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3 min-[125rem]:grid-cols-4">
@@ -62,12 +52,12 @@ export default function LibraryPage() {
             </PopCard>
           ))}
         </div>
-      ) : errorMsg ? null : items ? (
+      ) : items ? (
         <EmptyBox text="You do not own any games yet.">
           <Link href="/games" className="btn-primary">Browse games</Link>
         </EmptyBox>
       ) : (
-        <p>Loading...</p>
+        <LoadState loadError={loadError} retry={retry} />
       )}
     </>
   );

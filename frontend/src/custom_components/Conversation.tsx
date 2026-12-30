@@ -1,10 +1,15 @@
 "use client";
 
+import { useRef, useState } from "react";
+import FormField from "@/custom_components/FormField";
 import {
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+  type ErrorData,
+  focusFirstError,
+  getServerErrors,
+  getZodErrors,
+} from "@/lib/formErrors";
+import { messageSchema } from "@/lib/schemas";
+import useLoad from "@/lib/useLoad";
 
 import Messages from "@/custom_components/Messages";
 
@@ -48,55 +53,26 @@ function ConversationContent({
   ticket,
   messagesUrl,
 }: ConversationProps) {
-  const [messages, setMessages] =
-    useState<TicketMessage[]>([]);
+  const { data: messages, setData: setMessages, loadError } = useLoad(fetchMessages, messagesUrl);
 
   const [reply, setReply] = useState("");
 
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [dataReady, setDataReady] = useState(false);
+  const [errorData, setErrorData] = useState<ErrorData>({});
 
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
   const requestLock = useRef(false);
 
+  const dataReady = messages !== undefined;
+  const loading = refreshing || (!dataReady && !loadError && !errorMsg && !isSending);
   const isBusy = loading || isSending;
 
   const isFinished =
     ticket.status === "RESOLVED" ||
     ticket.status === "CLOSED";
-
-  // Load conversation history
-
-  useEffect(() => {
-    let cancelled = false;
-
-    fetchMessages(messagesUrl)
-      .then((result) => {
-        if (cancelled) return;
-
-        setMessages(result);
-        setDataReady(true);
-      })
-      .catch((error) => {
-        if (cancelled) return;
-
-        setMessages([]);
-        setDataReady(false);
-        setErrorMsg(getErrorMessage(error));
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [messagesUrl]);
 
   // Reload conversation
 
@@ -107,9 +83,10 @@ function ConversationContent({
 
     requestLock.current = true;
 
-    setLoading(true);
+    setRefreshing(true);
     setErrorMsg("");
     setSuccessMsg("");
+    setErrorData({});
 
     try {
       const result = await fetchMessages(
@@ -117,13 +94,11 @@ function ConversationContent({
       );
 
       setMessages(result);
-      setDataReady(true);
     } catch (error) {
-      setMessages([]);
-      setDataReady(false);
+      setMessages(undefined);
       setErrorMsg(getErrorMessage(error));
     } finally {
-      setLoading(false);
+      setRefreshing(false);
       requestLock.current = false;
     }
   }
@@ -149,14 +124,15 @@ function ConversationContent({
       return;
     }
 
-    const message = reply.trim();
-
-    if (!message) {
-      setErrorMsg(
-        "Please write a message first.",
-      );
+    setErrorData({});
+    const result = messageSchema.safeParse({ message: reply });
+    if (!result.success) {
+      const errors = getZodErrors(result.error);
+      setErrorData(errors);
+      focusFirstError(errors);
       return;
     }
+    const { message } = result.data;
 
     requestLock.current = true;
     setIsSending(true);
@@ -174,10 +150,8 @@ function ConversationContent({
           await fetchMessages(messagesUrl);
 
         setMessages(updatedMessages);
-        setDataReady(true);
       } catch (error) {
-        setMessages([]);
-        setDataReady(false);
+        setMessages(undefined);
 
         setErrorMsg(
           `Message sent, but conversation refresh failed. ${
@@ -186,10 +160,10 @@ function ConversationContent({
         );
       }
     } catch (error) {
-      setDataReady(false);
+      setMessages(undefined);
 
       setErrorMsg(
-        `${getErrorMessage(error)} Refresh messages and check whether your message was received before trying again.`,
+        `${getServerErrors(error, []).form ?? getErrorMessage(error)} Refresh messages and check whether your message was received before trying again.`,
       );
     } finally {
       setIsSending(false);
@@ -232,8 +206,7 @@ function ConversationContent({
 
         {/* Conversation history */}
 
-        {dataReady &&
-          messages.map((item) => {
+        {messages?.map((item) => {
             const isSupport =
               item.sender?.role === "SUPPORT";
 
@@ -277,8 +250,7 @@ function ConversationContent({
         </p>
       )}
 
-      {dataReady &&
-        messages.length === 0 &&
+      {messages?.length === 0 &&
         !loading && (
           <p className="mt-5 text-sm text-muted">
             No additional messages yet.
@@ -287,7 +259,7 @@ function ConversationContent({
 
       <Messages
         successMsg={successMsg}
-        errorMsg={errorMsg}
+        errorMsg={errorMsg || (!dataReady && !loading ? loadError : "")}
       />
 
       {/* Message input */}
@@ -306,23 +278,17 @@ function ConversationContent({
             sendReply();
           }}
         >
-          <label
-            htmlFor="reply"
-            className="label"
-          >
-            Reply
-          </label>
-
-          <textarea
-            id="reply"
-            placeholder="Type your message..."
-            className="input h-25 py-3"
-            value={reply}
-            disabled={isBusy || !dataReady}
-            onChange={(e) =>
-              setReply(e.target.value)
-            }
-          />
+          <fieldset disabled={isBusy || !dataReady}>
+            <FormField
+              id="message"
+              label="Reply"
+              placeholder="Type your message..."
+              textareaClass="h-25"
+              value={reply}
+              error={errorData.message}
+              onChange={setReply}
+            />
+          </fieldset>
 
           <button
             type="submit"

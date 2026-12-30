@@ -1,7 +1,9 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import LoadState from "@/custom_components/LoadState";
+import useLoad from "@/lib/useLoad";
 
 import Conversation from "@/custom_components/Conversation";
 import Messages from "@/custom_components/Messages";
@@ -27,9 +29,8 @@ export default function TicketPage() {
 }
 
 function TicketDetails({ id }: { id: string }) {
-  const [ticket, setTicket] = useState<Ticket>();
-
-  const [loading, setLoading] = useState(true);
+  const { data: ticket, setData: setTicket, loadError } = useLoad(fetchTicket, id);
+  const [refreshing, setRefreshing] = useState(false);
   const [requesting, setRequesting] = useState(false);
 
   const [successMsg, setSuccessMsg] = useState("");
@@ -37,34 +38,8 @@ function TicketDetails({ id }: { id: string }) {
 
   const requestLock = useRef(false);
 
+  const loading = refreshing || (!ticket && !loadError && !errorMsg && !requesting);
   const isBusy = loading || requesting;
-
-  // Initial ticket loading
-
-  useEffect(() => {
-    let cancelled = false;
-
-    fetchTicket(id)
-      .then((result) => {
-        if (!cancelled) {
-          setTicket(result);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setErrorMsg(getErrorMessage(error));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
 
   // Reload ticket details
 
@@ -73,7 +48,7 @@ function TicketDetails({ id }: { id: string }) {
 
     requestLock.current = true;
 
-    setLoading(true);
+    setRefreshing(true);
     setSuccessMsg("");
     setErrorMsg("");
 
@@ -84,7 +59,7 @@ function TicketDetails({ id }: { id: string }) {
       setTicket(undefined);
       setErrorMsg(getErrorMessage(error));
     } finally {
-      setLoading(false);
+      setRefreshing(false);
       requestLock.current = false;
     }
   }
@@ -183,7 +158,7 @@ function TicketDetails({ id }: { id: string }) {
 
       <Messages
         successMsg={successMsg}
-        errorMsg={errorMsg}
+        errorMsg={ticket ? errorMsg : ""}
       />
 
       {loading ? (
@@ -263,7 +238,9 @@ function TicketDetails({ id }: { id: string }) {
             )}
           </section>
         </div>
-      ) : null}
+      ) : (
+        <LoadState loadError={errorMsg || loadError} retry={handleReload} />
+      )}
     </>
   );
 }

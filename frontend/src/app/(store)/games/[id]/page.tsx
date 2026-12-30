@@ -1,53 +1,36 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 import GameCover from "@/custom_components/GameCover";
 import HoldButton from "@/custom_components/HoldButton";
+import LoadState from "@/custom_components/LoadState";
 import Messages from "@/custom_components/Messages";
 import PageHeader from "@/custom_components/PageHeader";
-import { api, getErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
-import { addToCart } from "@/lib/shop";
 import type { Game } from "@/lib/types";
+import useAddToCart from "@/lib/useAddToCart";
+import useLoad from "@/lib/useLoad";
+
+async function loadGame(id: string): Promise<Game> {
+  const response = await api.get(`/games/public/findById/${id}`);
+  return response.data.game;
+}
 
 export default function GameDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const [game, setGame] = useState<Game>();
-  const [successMsg, setSuccessMsg] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
+  const { data: game, loadError, retry } = useLoad(loadGame, id);
+  const { add, successMsg, errorMsg } = useAddToCart();
 
-  useEffect(() => {
-    async function loadGame() {
-      try {
-        const response = await api.get(`/games/public/findById/${id}`);
-        setGame(response.data.game);
-      } catch (error) {
-        setErrorMsg(getErrorMessage(error));
-      }
-    }
-
-    loadGame();
-  }, [id]);
-
-  async function handleAdd(buyNow: boolean) {
-    setSuccessMsg("");
-    setErrorMsg("");
-    try {
-      const message = await addToCart(id);
-      if (buyNow) {
-        router.push("/checkout");
-      } else {
-        setSuccessMsg(message);
-      }
-    } catch (error) {
-      setErrorMsg(getErrorMessage(error));
+  async function handleBuy() {
+    if (await add(id)) {
+      router.push("/checkout");
     }
   }
 
   if (!game) {
-    return errorMsg ? <Messages errorMsg={errorMsg} /> : <p>Loading...</p>;
+    return <LoadState loadError={loadError} retry={retry} />;
   }
 
   const genre =
@@ -87,14 +70,14 @@ export default function GameDetailsPage() {
             label={`Add ${game.title} to cart`}
             className="btn-primary mt-5 w-full"
             lineColor="text-cyan"
-            onHold={() => handleAdd(false)}
+            onHold={() => add(id)}
           />
           <HoldButton
             text="Buy now"
             label={`Buy ${game.title} now`}
             className="btn-secondary mt-3 w-full"
             lineColor="text-accent"
-            onHold={() => handleAdd(true)}
+            onHold={handleBuy}
           />
           <Messages successMsg={successMsg} errorMsg={errorMsg} />
         </section>
