@@ -1,8 +1,17 @@
 
-import {Controller,Post,Body,UseGuards,} from '@nestjs/common';
-
+import {
+  Controller,
+  Post,
+  Body,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import {ApiTags,ApiOperation,ApiResponse,ApiBearerAuth,ApiBody,} from '@nestjs/swagger';
-
+import {
+  ThrottlerGuard,
+  Throttle,
+} from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 
 import { RegisterDto } from './dto/register.dto.js';
@@ -43,11 +52,23 @@ export class AuthController {
 
 
 
-    @Post('login')
+    @Throttle({
+  default: {
+    limit: 5,
+    ttl: 60000,
+  },
+})
+@UseGuards(ThrottlerGuard)
+@HttpCode(HttpStatus.OK)
+@Post('login')
     @ApiOperation({summary: 'Login to GameVault',description:'Authenticates an active user using email and password. Returns a JWT access token that must be used for protected API endpoints.',})
-    @ApiResponse({status: 201,description: 'Login successful. Returns a JWT access token as a string.',})
+    @ApiResponse({status: 200,description: 'Login successful. Returns a JWT access token as a string.',})
     @ApiResponse({status: 400, description: 'Invalid request or unexpected authentication error.',})
     @ApiResponse({status: 401,description: 'Invalid email, incorrect password or inactive account.',})
+    @ApiResponse({
+  status: 429,
+  description: 'Too many login attempts. Try again after the rate limit window.',
+})
     async login(
         @Body() user: LoginDto,
     ): Promise<string> {

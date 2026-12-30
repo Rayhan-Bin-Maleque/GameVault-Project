@@ -4,7 +4,7 @@ import { AppService } from './app.service.js';
 
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-
+import { ThrottlerModule } from '@nestjs/throttler';
 import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
@@ -19,6 +19,15 @@ import { SupportModule } from './support/support.module.js';
 
 @Module({
   imports: [
+
+
+    ThrottlerModule.forRoot([
+  {
+    name: 'default',
+    ttl: 60000,
+    limit: 5,
+  },
+]),
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
