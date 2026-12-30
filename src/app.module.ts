@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
-
+import { envValidationSchema } from './config/env.validation.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -16,23 +16,23 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { SupportModule } from './support/support.module.js';
 
-
 @Module({
   imports: [
-
-
     ThrottlerModule.forRoot([
-  {
-    name: 'default',
-    ttl: 60000,
-    limit: 5,
-  },
-]),
+      {
+        name: 'default',
+        ttl: 60000,
+        limit: 5,
+      },
+    ]),
+    // Centralized environment configuration and validation
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
+      validationSchema: envValidationSchema,
     }),
 
+    // PostgreSQL database connection
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -49,11 +49,11 @@ import { SupportModule } from './support/support.module.js';
       }),
     }),
 
+    // Application modules
     UsersModule,
     AuthModule,
     CategoriesModule,
     AdminModule,
-
     GamesModule,
     CartModule,
     OrdersModule,
