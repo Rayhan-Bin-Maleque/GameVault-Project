@@ -19,27 +19,26 @@ import { PassportModule } from '@nestjs/passport';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
-import { JwtStrategy } from './strategies/jwt.strategy.js';
-import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
-import { RolesGuard } from './guards/roles.guard.js';
+import { JwtStrategy } from '../../src/auth/strategies/jwt.strategy.js';
+import { JwtAuthGuard } from '../../src/auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../src/auth/guards/roles.guard.js';
 
-import { AdminController } from '../admin/admin.controller.js';
-import { AdminService } from '../admin/admin.service.js';
+import { AdminController } from '../../src/admin/admin.controller.js';
+import { AdminService } from '../../src/admin/admin.service.js';
 
-import { SupportController } from '../support/support.controller.js';
-import { SupportService } from '../support/support.service.js';
+import { SupportController } from '../../src/support/support.controller.js';
+import { SupportService } from '../../src/support/support.service.js';
 
-import { GamesController } from '../games/games.controller.js';
-import { GamesService } from '../games/games.service.js';
+import { GamesController } from '../../src/games/games.controller.js';
+import { GamesService } from '../../src/games/games.service.js';
 
-import { UsersService } from '../users/users.service.js';
-import { UserRole } from '../users/entities/user.entity.js';
+import { UsersService } from '../../src/users/users.service.js';
+import { UserRole } from '../../src/users/entities/user.entity.js';
 
 // Dedicated test secret.
 // Never use this secret in production.
 
-const TEST_SECRET =
-  'gamevault-isolated-auth-test-secret-2026';
+const TEST_SECRET = 'gamevault-isolated-auth-test-secret-2026';
 
 describe('GameVault - Authentication and Role Access', () => {
   let app: INestApplication<App>;
@@ -83,11 +82,7 @@ describe('GameVault - Authentication and Role Access', () => {
 
   const usersService = {
     findOne: vi.fn(async (id: string) => {
-      return (
-        accounts.find(
-          (account) => account.id === id,
-        ) ?? null
-      );
+      return accounts.find((account) => account.id === id) ?? null;
     }),
   };
 
@@ -117,60 +112,49 @@ describe('GameVault - Authentication and Role Access', () => {
     }),
   };
 
-  function createToken(
-    id: string,
-    role: UserRole,
-  ): string {
-    return jwtService.sign(
-      { id, role },
-      { expiresIn: '5m' },
-    );
+  function createToken(id: string, role: UserRole): string {
+    return jwtService.sign({ id, role }, { expiresIn: '5m' });
   }
 
   beforeAll(async () => {
-    const moduleFixture =
-      await Test.createTestingModule({
-        imports: [
-          PassportModule.register({
-            defaultStrategy: 'jwt',
+    const moduleFixture = await Test.createTestingModule({
+      imports: [
+        PassportModule.register({
+          defaultStrategy: 'jwt',
+        }),
+      ],
+
+      controllers: [AdminController, SupportController, GamesController],
+
+      providers: [
+        JwtStrategy,
+        JwtAuthGuard,
+        RolesGuard,
+
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({
+            JWT_SECRET: TEST_SECRET,
           }),
-        ],
-
-        controllers: [
-          AdminController,
-          SupportController,
-          GamesController,
-        ],
-
-        providers: [
-          JwtStrategy,
-          JwtAuthGuard,
-          RolesGuard,
-
-          {
-            provide: ConfigService,
-            useValue: new ConfigService({
-              JWT_SECRET: TEST_SECRET,
-            }),
-          },
-          {
-            provide: UsersService,
-            useValue: usersService,
-          },
-          {
-            provide: AdminService,
-            useValue: adminService,
-          },
-          {
-            provide: SupportService,
-            useValue: supportService,
-          },
-          {
-            provide: GamesService,
-            useValue: gamesService,
-          },
-        ],
-      }).compile();
+        },
+        {
+          provide: UsersService,
+          useValue: usersService,
+        },
+        {
+          provide: AdminService,
+          useValue: adminService,
+        },
+        {
+          provide: SupportService,
+          useValue: supportService,
+        },
+        {
+          provide: GamesService,
+          useValue: gamesService,
+        },
+      ],
+    }).compile();
 
     app = moduleFixture.createNestApplication();
 
@@ -210,24 +194,16 @@ describe('GameVault - Authentication and Role Access', () => {
       role: UserRole.CUSTOMER,
       path: '/support/my-tickets',
     },
-  ])(
-    'should allow $role to access $path',
-    async ({ id, role, path }) => {
-      const token = createToken(id, role);
+  ])('should allow $role to access $path', async ({ id, role, path }) => {
+    const token = createToken(id, role);
 
-      await request(app.getHttpServer())
-        .get(path)
-        .set(
-          'Authorization',
-          `Bearer ${token}`,
-        )
-        .expect(200);
+    await request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
 
-      expect(
-        usersService.findOne,
-      ).toHaveBeenCalledWith(id);
-    },
-  );
+    expect(usersService.findOne).toHaveBeenCalledWith(id);
+  });
 
   // TEST 5-8: Wrong role access
 
@@ -252,39 +228,25 @@ describe('GameVault - Authentication and Role Access', () => {
       role: UserRole.SUPPORT,
       path: '/games/findAllGames',
     },
-  ])(
-    'should deny $role access to $path',
-    async ({ id, role, path }) => {
-      const token = createToken(id, role);
+  ])('should deny $role access to $path', async ({ id, role, path }) => {
+    const token = createToken(id, role);
 
-      await request(app.getHttpServer())
-        .get(path)
-        .set(
-          'Authorization',
-          `Bearer ${token}`,
-        )
-        .expect(403);
+    await request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
 
-      expect(
-        adminService.getDashboardStats,
-      ).not.toHaveBeenCalled();
+    expect(adminService.getDashboardStats).not.toHaveBeenCalled();
 
-      expect(
-        supportService.getAgentDashboard,
-      ).not.toHaveBeenCalled();
+    expect(supportService.getAgentDashboard).not.toHaveBeenCalled();
 
-      expect(
-        gamesService.findAllGames,
-      ).not.toHaveBeenCalled();
-    },
-  );
+    expect(gamesService.findAllGames).not.toHaveBeenCalled();
+  });
 
   // TEST 9: Missing authentication token
 
   it('should reject a request without a token', async () => {
-    await request(app.getHttpServer())
-      .get('/admin/dashboard')
-      .expect(401);
+    await request(app.getHttpServer()).get('/admin/dashboard').expect(401);
   });
 
   // TEST 10: Invalid authentication token
@@ -292,10 +254,7 @@ describe('GameVault - Authentication and Role Access', () => {
   it('should reject an invalid JWT token', async () => {
     await request(app.getHttpServer())
       .get('/admin/dashboard')
-      .set(
-        'Authorization',
-        'Bearer invalid-token',
-      )
+      .set('Authorization', 'Bearer invalid-token')
       .expect(401);
   });
 
@@ -314,70 +273,45 @@ describe('GameVault - Authentication and Role Access', () => {
 
     await request(app.getHttpServer())
       .get('/admin/dashboard')
-      .set(
-        'Authorization',
-        `Bearer ${token}`,
-      )
+      .set('Authorization', `Bearer ${token}`)
       .expect(401);
   });
 
   // TEST 12: Inactive account
 
   it('should deny access to an inactive account with a valid token', async () => {
-    const token = createToken(
-      'inactive-admin',
-      UserRole.ADMIN,
-    );
+    const token = createToken('inactive-admin', UserRole.ADMIN);
 
     await request(app.getHttpServer())
       .get('/admin/dashboard')
-      .set(
-        'Authorization',
-        `Bearer ${token}`,
-      )
+      .set('Authorization', `Bearer ${token}`)
       .expect(401);
 
-    expect(
-      adminService.getDashboardStats,
-    ).not.toHaveBeenCalled();
+    expect(adminService.getDashboardStats).not.toHaveBeenCalled();
   });
 
   // TEST 13: Missing user account
 
   it('should reject a valid token belonging to a missing user', async () => {
-    const token = createToken(
-      'missing-user',
-      UserRole.ADMIN,
-    );
+    const token = createToken('missing-user', UserRole.ADMIN);
 
     await request(app.getHttpServer())
       .get('/admin/dashboard')
-      .set(
-        'Authorization',
-        `Bearer ${token}`,
-      )
+      .set('Authorization', `Bearer ${token}`)
       .expect(401);
   });
 
   // TEST 14: Current role must override token role
 
   it('should use the current account role instead of the role in the token', async () => {
-    const token = createToken(
-      'customer-1',
-      UserRole.ADMIN,
-    );
+    const token = createToken('customer-1', UserRole.ADMIN);
 
     await request(app.getHttpServer())
       .get('/admin/dashboard')
-      .set(
-        'Authorization',
-        `Bearer ${token}`,
-      )
+      .set('Authorization', `Bearer ${token}`)
       .expect(403);
 
-    expect(
-      adminService.getDashboardStats,
-    ).not.toHaveBeenCalled();
+    expect(adminService.getDashboardStats).not.toHaveBeenCalled();
   });
 
   // TEST 15: Public endpoint
@@ -387,17 +321,14 @@ describe('GameVault - Authentication and Role Access', () => {
       .get('/games/public/findAllGames')
       .expect(200);
 
-    expect(
-      gamesService.findAllPublicGames,
-    ).toHaveBeenCalled();
+    expect(gamesService.findAllPublicGames).toHaveBeenCalled();
   });
 
   // TEST 16: Invalid JWT signature
 
   it('should reject a JWT signed with a different secret', async () => {
     const wrongJwtService = new JwtService({
-      secret:
-        'different-isolated-test-secret-2026',
+      secret: 'different-isolated-test-secret-2026',
     });
 
     const token = wrongJwtService.sign({
@@ -407,10 +338,7 @@ describe('GameVault - Authentication and Role Access', () => {
 
     await request(app.getHttpServer())
       .get('/admin/dashboard')
-      .set(
-        'Authorization',
-        `Bearer ${token}`,
-      )
+      .set('Authorization', `Bearer ${token}`)
       .expect(401);
   });
 });

@@ -1,4 +1,3 @@
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, Controller, Get, UseGuards } from '@nestjs/common';
@@ -7,8 +6,8 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'node:crypto';
 import request from 'supertest';
 
-import { JwtStrategy } from '../src/auth/strategies/jwt.strategy.js';
-import { UsersService } from '../src/users/users.service.js';
+import { JwtStrategy } from '../../src/auth/strategies/jwt.strategy.js';
+import { UsersService } from '../../src/users/users.service.js';
 
 const JWT_SECRET = 'test-secret-key-at-least-32-characters-long';
 
@@ -26,9 +25,9 @@ function createToken(algorithm: string, secret: string): string {
     JSON.stringify({ alg: algorithm, typ: 'JWT' }),
   ).toString('base64url');
 
-  const payload = Buffer.from(
-    JSON.stringify({ id: 'test-user-id' }),
-  ).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ id: 'test-user-id' })).toString(
+    'base64url',
+  );
 
   const signingInput = `${header}.${payload}`;
 

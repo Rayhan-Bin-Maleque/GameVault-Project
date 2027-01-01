@@ -1,11 +1,10 @@
-
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { AuthController } from '../src/auth/auth.controller.js';
-import { AuthService } from '../src/auth/auth.service.js';
-import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard.js';
-import { RolesGuard } from '../src/auth/guards/roles.guard.js';
+import { AuthController } from '../../src/auth/auth.controller.js';
+import { AuthService } from '../../src/auth/auth.service.js';
+import { JwtAuthGuard } from '../../src/auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../src/auth/guards/roles.guard.js';
 import request from 'supertest';
 
 describe('AuthController rate limiting (e2e)', () => {
