@@ -1,6 +1,9 @@
+
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
+
   // The browser calls /api/... and Next.js passes it to the backend, so no CORS is needed.
   async rewrites() {
     return [
@@ -10,6 +13,7 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+
   turbopack: {
     rules: {
       "*.css": {
