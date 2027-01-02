@@ -1,0 +1,2 @@
+deployment/scripts/backup-db.sh text eol=lf
+deployment/scripts/restore-db.sh text eol=lf
