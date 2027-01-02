@@ -40,7 +40,6 @@ export default function LineChart({
       data={chartData}
       emptyMessage={emptyMessage}
       valueFormatter={valueFormatter}
-      allowAllZero
     >
       <div
         className="w-full min-w-0"

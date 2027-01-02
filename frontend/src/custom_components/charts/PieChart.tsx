@@ -56,55 +56,62 @@ export default function PieChart({
       emptyMessage={emptyMessage}
       valueFormatter={valueFormatter}
     >
-      <div
-        className="w-full min-w-0"
-        style={{ height }}
-      >
-        <ResponsiveContainer
-          width="100%"
-          height="100%"
+      {total === 0 ? (
+        <p className="rounded-lg border border-line p-3 text-sm text-muted">
+          Total: {valueFormatter(0)}.
+          No distribution to display.
+        </p>
+      ) : (
+        <div
+          className="w-full min-w-0"
+          style={{ height }}
         >
-          <RechartsPieChart accessibilityLayer>
-            <Pie
-              data={chartData}
-              dataKey="value"
-              nameKey="label"
-              cx="50%"
-              cy="50%"
-              innerRadius="48%"
-              outerRadius="78%"
-              paddingAngle={
-                chartData.length > 1 ? 2 : 0
-              }
-              stroke="none"
-              isAnimationActive={false}
-            >
-              {chartData.map((item, index) => (
-                <Cell
-                  key={`${item.label}-${index}`}
-                  fill={item.color}
-                />
-              ))}
-            </Pie>
+          <ResponsiveContainer
+            width="100%"
+            height="100%"
+          >
+            <RechartsPieChart accessibilityLayer>
+              <Pie
+                data={chartData}
+                dataKey="value"
+                nameKey="label"
+                cx="50%"
+                cy="50%"
+                innerRadius="48%"
+                outerRadius="78%"
+                paddingAngle={
+                  chartData.length > 1 ? 2 : 0
+                }
+                stroke="none"
+                isAnimationActive={false}
+              >
+                {chartData.map((item, index) => (
+                  <Cell
+                    key={`${item.label}-${index}`}
+                    fill={item.color}
+                  />
+                ))}
+              </Pie>
 
-            <Tooltip
-              contentStyle={CHART_TOOLTIP_STYLE}
-              labelStyle={CHART_TOOLTIP_TEXT_STYLE}
-              itemStyle={CHART_TOOLTIP_TEXT_STYLE}
-              formatter={(value) =>
-                valueFormatter(Number(value))
-              }
-            />
-          </RechartsPieChart>
-        </ResponsiveContainer>
-      </div>
+              <Tooltip
+                contentStyle={CHART_TOOLTIP_STYLE}
+                labelStyle={CHART_TOOLTIP_TEXT_STYLE}
+                itemStyle={CHART_TOOLTIP_TEXT_STYLE}
+                formatter={(value) =>
+                  valueFormatter(Number(value))
+                }
+              />
+            </RechartsPieChart>
+          </ResponsiveContainer>
+        </div>
+      )}
 
       <ul className="mt-3 space-y-2 text-sm">
         {validData.map((item, index) => {
           const percentage =
             total > 0
               ? (item.value / total) * 100
-              : 0;
+              : null;
 
           return (
             <li
@@ -127,7 +134,8 @@ export default function PieChart({
 
               <span className="shrink-0 tabular-nums">
                 {valueFormatter(item.value)}
-                {" "}({percentage.toFixed(1)}%)
+                {percentage !== null &&
+                  ` (${percentage.toFixed(1)}%)`}
               </span>
             </li>
           );
