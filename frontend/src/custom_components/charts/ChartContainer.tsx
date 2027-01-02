@@ -12,7 +12,6 @@ type ChartContainerProps = {
   data: readonly ChartDatum[];
   emptyMessage?: string;
   valueFormatter?: ChartValueFormatter;
-  allowAllZero?: boolean;
   children: ReactNode;
 };
 
@@ -22,14 +21,17 @@ export default function ChartContainer({
   data,
   emptyMessage = "No data available.",
   valueFormatter = formatChartValue,
-  allowAllZero = false,
   children,
 }: ChartContainerProps) {
-  const hasData = data.some(
-    (item) =>
-      Number.isFinite(item.value) &&
-      (allowAllZero || item.value !== 0),
+  const validData = data.filter(
+    (item) => Number.isFinite(item.value),
   );
+
+  const hasData = validData.length > 0;
+
+  const isAllZero =
+    hasData &&
+    validData.every((item) => item.value === 0);
 
   return (
     <section className="card min-w-0">
@@ -49,18 +51,23 @@ export default function ChartContainer({
         </p>
       ) : (
         <div className="mt-5 min-w-0">
+          {isAllZero && (
+            <p className="mb-3 text-sm text-muted">
+              All recorded values are zero.
+            </p>
+          )}
           {children}
         </div>
       )}
 
-      {data.length > 0 && (
+      {validData.length > 0 && (
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer text-muted">
             View chart data
           </summary>
 
           <ul className="mt-3 space-y-2">
-            {data.map((item, index) => (
+            {validData.map((item, index) => (
               <li
                 key={`${item.label}-${index}`}
                 className="flex justify-between gap-3"

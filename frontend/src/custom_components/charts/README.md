@@ -96,9 +96,14 @@ datasets, not built-in or hardcoded production data.
 - Components do not fetch API data directly.
 - Non-finite numeric values are excluded.
 - Pie charts exclude negative values.
-- Empty datasets display an empty-state message.
-- All-zero bar and pie datasets display an empty state.
-- All-zero line datasets remain valid historical data.
+- Empty datasets and datasets with no valid numeric values
+  display an empty-state message.
+- Valid all-zero datasets represent recorded zero activity,
+  not unavailable data.
+- All-zero bar and line datasets retain chart rendering.
+- Zero-total pie datasets display an explicit zero total
+  without sectors or undefined percentages.
+- Valid zero-value labels remain available in textual data.
 - Line chart data must be supplied in chronological order.
 - Full labels remain available in the data list.
 - Long axis labels are shortened for presentation.
